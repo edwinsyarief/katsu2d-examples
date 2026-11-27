@@ -13,7 +13,8 @@ Every example follows the same idiomatic Katsu2D architecture:
 - **Go** 1.26+
 - **Ebitengine** v2.10.6
 - **Teishoku** v1.8.0
-- **Katsu2D** v1.0.0
+- **Katsu2D** v1.0.1
+- **AssetPacker** v1.1.0
 
 ## Examples
 

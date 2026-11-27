@@ -3,7 +3,7 @@ module github.com/katsu2d/examples/foliage
 go 1.26.0
 
 require (
-	github.com/edwinsyarief/katsu2d v1.0.0
+	github.com/edwinsyarief/katsu2d v1.0.1
 	github.com/edwinsyarief/teishoku v1.8.0
 	github.com/hajimehoshi/ebiten/v2 v2.10.6
 )
@@ -13,7 +13,7 @@ require (
 	github.com/ebitengine/hideconsole v1.0.0 // indirect
 	github.com/ebitengine/oto/v3 v3.5.0 // indirect
 	github.com/ebitengine/purego v0.11.3 // indirect
-	github.com/edwinsyarief/assetpacker v1.0.0 // indirect
+	github.com/edwinsyarief/assetpacker v1.1.0 // indirect
 	github.com/go-text/typesetting v0.3.5 // indirect
 	github.com/hajimehoshi/go-mp3 v0.3.4 // indirect
 	github.com/jfreymuth/oggvorbis v1.0.5 // indirect
