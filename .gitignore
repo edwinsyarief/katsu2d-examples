@@ -22,3 +22,7 @@ bin/
 logs/
 *.exe*
 go.work*
+
+# Runtime save outputs
+biome_world/worlds/
+dualgrid/maps/
