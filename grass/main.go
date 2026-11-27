@@ -3,13 +3,11 @@ package main
 import (
 	"fmt"
 	"image/color"
-	_ "image/png"
 	"log"
 
 	"github.com/edwinsyarief/katsu2d"
 	"github.com/edwinsyarief/teishoku"
 	"github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/ebitenutil"
 )
 
 const (
@@ -262,21 +260,14 @@ type Game struct {
 }
 
 // NewGame initializes the meadow backdrop, dense wheat field, Y-ordered props, and built-in HUD.
-func NewGame() *Game {
-	g := &Game{}
-
-	g.engine = katsu2d.NewEngine(
-		katsu2d.WithWindowSize(WindowWidth, WindowHeight),
-		katsu2d.WithWindowTitle("Katsu2D - Interactive Grass Meadow"),
-		katsu2d.WithWindowResizeMode(ebiten.WindowResizingModeEnabled),
-		katsu2d.WithClearColor(color.RGBA{R: 34, G: 52, B: 30, A: 255}),
-	)
+func NewGame(engine *katsu2d.Engine) *Game {
+	g := &Game{engine: engine}
 
 	tm := g.engine.TextureManager()
 	globalWorld := g.engine.World()
 
 	// Sunlit meadow ground sprite on Engine background layer.
-	bgTex := tm.Add(makeMeadowBackdrop(WindowWidth, WindowHeight))
+	bgTex := tm.LoadFromAssetPacker("backdrops/meadow_bg.png")
 	teishoku.NewBuilder2[katsu2d.TransformComponent, katsu2d.SpriteComponent](globalWorld).NewEntityWith(
 		katsu2d.NewTransformComponent(),
 		katsu2d.NewSpriteComponent(bgTex, WindowWidth, WindowHeight),
@@ -308,14 +299,10 @@ func NewGame() *Game {
 		),
 	)
 
-	wheatImg, _, err := ebitenutil.NewImageFromFile("./wheat.png")
-	if err != nil {
-		log.Fatalf("failed to load wheat texture: %v", err)
-	}
-	wheatTexID := tm.Add(wheatImg)
-	rockTexID := tm.Add(makeMeadowRock(36, 24))
-	flowerATex := tm.Add(makeWildflower(14, 18, color.RGBA{R: 255, G: 215, B: 85, A: 255}))
-	flowerBTex := tm.Add(makeWildflower(14, 18, color.RGBA{R: 245, G: 130, B: 165, A: 255}))
+	wheatTexID := tm.LoadFromAssetPacker("sprites/wheat.png")
+	rockTexID := tm.LoadFromAssetPacker("sprites/meadow_rock.png")
+	flowerATex := tm.LoadFromAssetPacker("sprites/wildflower_gold.png")
+	flowerBTex := tm.LoadFromAssetPacker("sprites/wildflower_pink.png")
 
 	sceneLayer := katsu2d.NewLayerSystem(
 		WindowWidth, WindowHeight,
@@ -421,87 +408,19 @@ func buildHUD(world *teishoku.World, width, height float32) teishoku.Entity {
 	return teishoku.NewBuilder2[katsu2d.TransformComponent, katsu2d.TextComponent](world).NewEntityWith(tt, txt)
 }
 
-func makeMeadowBackdrop(w, h int) *ebiten.Image {
-	img := ebiten.NewImage(w, h)
-	img.Fill(color.RGBA{R: 62, G: 102, B: 50, A: 255})
-
-	// Soft patchwork sunlit grass tiles.
-	const tile = 40
-	tLight := ebiten.NewImage(tile, tile)
-	tLight.Fill(color.RGBA{R: 72, G: 116, B: 58, A: 255})
-	tDark := ebiten.NewImage(tile, tile)
-	tDark.Fill(color.RGBA{R: 66, G: 108, B: 53, A: 255})
-	var op ebiten.DrawImageOptions
-	for y := 0; y < h; y += tile {
-		for x := 0; x < w; x += tile {
-			op.GeoM.Reset()
-			op.GeoM.Translate(float64(x), float64(y))
-			if ((x/tile)+(y/tile))%2 == 0 {
-				img.DrawImage(tLight, &op)
-			} else {
-				img.DrawImage(tDark, &op)
-			}
-		}
-	}
-	tLight.Deallocate()
-	tDark.Deallocate()
-
-	// Warm sandy dirt clearing & footpath through center.
-	drawCircle(img, 400, 340, 82, color.RGBA{R: 158, G: 136, B: 96, A: 255})
-	drawCircle(img, 400, 340, 68, color.RGBA{R: 174, G: 150, B: 108, A: 255})
-
-	// Stepping stones along the path.
-	stones := [][3]float64{
-		{385, 295, 16},
-		{416, 326, 18},
-		{386, 360, 15},
-		{412, 392, 16},
-	}
-	for _, st := range stones {
-		drawCircle(img, st[0], st[1]+2, st[2], color.RGBA{R: 116, G: 104, B: 82, A: 255})
-		drawCircle(img, st[0], st[1], st[2]-1.5, color.RGBA{R: 186, G: 182, B: 170, A: 255})
-	}
-	return img
-}
-
-func makeMeadowRock(w, h int) *ebiten.Image {
-	img := ebiten.NewImage(w, h)
-	drawCircle(img, float64(w)*0.5, float64(h)*0.62, float64(h)*0.45, color.RGBA{R: 96, G: 102, B: 108, A: 255})
-	drawCircle(img, float64(w)*0.34, float64(h)*0.66, float64(h)*0.36, color.RGBA{R: 112, G: 118, B: 124, A: 255})
-	drawCircle(img, float64(w)*0.66, float64(h)*0.66, float64(h)*0.34, color.RGBA{R: 84, G: 90, B: 96, A: 255})
-	drawCircle(img, float64(w)*0.44, float64(h)*0.46, float64(h)*0.24, color.RGBA{R: 150, G: 156, B: 162, A: 255})
-	return img
-}
-
-func makeWildflower(w, h int, petal color.RGBA) *ebiten.Image {
-	img := ebiten.NewImage(w, h)
-	stem := ebiten.NewImage(2, h-7)
-	stem.Fill(color.RGBA{R: 54, G: 128, B: 48, A: 255})
-	var op ebiten.DrawImageOptions
-	op.GeoM.Translate(float64(w/2-1), 7)
-	img.DrawImage(stem, &op)
-	stem.Deallocate()
-	drawCircle(img, float64(w)/2, 6, 4.5, petal)
-	drawCircle(img, float64(w)/2, 6, 1.8, color.RGBA{R: 255, G: 245, B: 190, A: 255})
-	return img
-}
-
-func drawCircle(dst *ebiten.Image, cx, cy, r float64, col color.RGBA) {
-	b := dst.Bounds()
-	r2 := r * r
-	for y := b.Min.Y; y < b.Max.Y; y++ {
-		dy := float64(y) + 0.5 - cy
-		for x := b.Min.X; x < b.Max.X; x++ {
-			dx := float64(x) + 0.5 - cx
-			if dx*dx+dy*dy <= r2 {
-				dst.Set(x, y, col)
-			}
-		}
-	}
-}
-
 func main() {
-	game := NewGame()
+	engine := katsu2d.NewEngine(
+		katsu2d.WithWindowSize(WindowWidth, WindowHeight),
+		katsu2d.WithWindowTitle("Katsu2D - Interactive Grass Meadow"),
+		katsu2d.WithWindowResizeMode(ebiten.WindowResizingModeEnabled),
+		katsu2d.WithClearColor(color.RGBA{R: 34, G: 52, B: 30, A: 255}),
+	)
+	if err := engine.InitAssetReader("../assets/assets.pak", []byte("katsu2d-examples-shared-key-2026")); err != nil {
+		log.Fatal(err)
+	}
+	defer engine.CloseAssetReader()
+
+	game := NewGame(engine)
 	if err := game.engine.Run(); err != nil {
 		log.Fatal(err)
 	}

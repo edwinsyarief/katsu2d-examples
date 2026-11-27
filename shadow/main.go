@@ -336,20 +336,19 @@ type Game struct {
 }
 
 // NewGame initializes the sunlit courtyard background, shadow scene, and built-in HUD overlay.
-func NewGame() *Game {
-	g := &Game{}
-
-	g.engine = katsu2d.NewEngine(
-		katsu2d.WithWindowSize(WindowWidth, WindowHeight),
-		katsu2d.WithWindowTitle("Katsu2D - Shadow System Demo"),
-		katsu2d.WithWindowResizeMode(ebiten.WindowResizingModeEnabled),
-		katsu2d.WithClearColor(color.RGBA{R: 38, G: 58, B: 38, A: 255}),
-	)
+func NewGame(engine *katsu2d.Engine) *Game {
+	g := &Game{engine: engine}
 
 	// Background courtyard ground rendered via built-in SpriteSystem on Engine background layer.
 	tm := g.engine.TextureManager()
 	globalWorld := g.engine.World()
-	groundTex := tm.Add(makeCourtyardImage(WindowWidth, WindowHeight))
+	groundTex := tm.LoadFromAssetPacker("backdrops/courtyard_bg.png")
+	pillarTex := tm.LoadFromAssetPacker("sprites/shadow_pillar.png")
+	treeTex := tm.LoadFromAssetPacker("sprites/shadow_tree.png")
+	crateTex := tm.LoadFromAssetPacker("sprites/shadow_crate.png")
+	lanternTex := tm.LoadFromAssetPacker("sprites/shadow_lantern.png")
+	playerTex := tm.LoadFromAssetPacker("sprites/shadow_adventurer.png")
+
 	gt := katsu2d.NewTransformComponent()
 	teishoku.NewBuilder2[katsu2d.TransformComponent, katsu2d.SpriteComponent](globalWorld).NewEntityWith(
 		gt,
@@ -397,12 +396,6 @@ func NewGame() *Game {
 		teishoku.NewBuilder[katsu2d.ShadowLightComponent](world).NewEntityWith(
 			katsu2d.NewShadowLightComponent(0.6, -0.7, 0.45),
 		)
-
-		pillarTex := tm.Add(makePillarSprite(32, 72))
-		treeTex := tm.Add(makeTreeSprite(44, 68))
-		crateTex := tm.Add(makeCrateSprite(30, 32))
-		lanternTex := tm.Add(makeLanternSprite(28, 60))
-		playerTex := tm.Add(makeAdventurerSprite(PlayerWidth, PlayerHeight))
 
 		propBuilder := teishoku.NewBuilder5[
 			katsu2d.TransformComponent,
@@ -514,155 +507,19 @@ func buildHUD(world *teishoku.World, width, height float32) teishoku.Entity {
 	return teishoku.NewBuilder2[katsu2d.TransformComponent, katsu2d.TextComponent](world).NewEntityWith(tt, txt)
 }
 
-func makeCourtyardImage(w, h int) *ebiten.Image {
-	img := ebiten.NewImage(w, h)
-	img.Fill(color.RGBA{R: 92, G: 136, B: 74, A: 255})
-
-	const padX = 56
-	const padTop = 108
-	const padBottom = 32
-	const tileSize = 48
-
-	pavedW := w - padX*2
-	pavedH := h - padTop - padBottom
-	paved := ebiten.NewImage(pavedW, pavedH)
-	paved.Fill(color.RGBA{R: 184, G: 164, B: 126, A: 255})
-
-	var tileOpts ebiten.DrawImageOptions
-	tileLight := ebiten.NewImage(tileSize-2, tileSize-2)
-	tileLight.Fill(color.RGBA{R: 222, G: 204, B: 164, A: 255})
-	tileWarm := ebiten.NewImage(tileSize-2, tileSize-2)
-	tileWarm.Fill(color.RGBA{R: 212, G: 192, B: 152, A: 255})
-
-	for y := 0; y < pavedH; y += tileSize {
-		for x := 0; x < pavedW; x += tileSize {
-			tileOpts.GeoM.Reset()
-			tileOpts.GeoM.Translate(float64(x+1), float64(y+1))
-			if ((x/tileSize)+(y/tileSize))%2 == 0 {
-				paved.DrawImage(tileLight, &tileOpts)
-			} else {
-				paved.DrawImage(tileWarm, &tileOpts)
-			}
-		}
-	}
-	tileLight.Deallocate()
-	tileWarm.Deallocate()
-
-	var op ebiten.DrawImageOptions
-	op.GeoM.Translate(padX, padTop)
-	img.DrawImage(paved, &op)
-	paved.Deallocate()
-
-	const poolX = 425
-	const poolY = 335
-	const poolW = 295
-	const poolH = 105
-
-	rim := ebiten.NewImage(poolW+12, poolH+12)
-	rim.Fill(color.RGBA{R: 146, G: 142, B: 132, A: 255})
-	op.GeoM.Reset()
-	op.GeoM.Translate(poolX-6, poolY-6)
-	img.DrawImage(rim, &op)
-	rim.Deallocate()
-
-	water := ebiten.NewImage(poolW, poolH)
-	water.Fill(color.RGBA{R: 62, G: 130, B: 174, A: 255})
-	highlight := ebiten.NewImage(poolW-16, 10)
-	highlight.Fill(color.RGBA{R: 96, G: 166, B: 208, A: 140})
-	op.GeoM.Reset()
-	op.GeoM.Translate(8, 12)
-	water.DrawImage(highlight, &op)
-	highlight.Deallocate()
-
-	op.GeoM.Reset()
-	op.GeoM.Translate(poolX, poolY)
-	img.DrawImage(water, &op)
-	water.Deallocate()
-
-	return img
-}
-
-func makePillarSprite(w, h int) *ebiten.Image {
-	img := ebiten.NewImage(w, h)
-	drawRect(img, 4, 8, w-8, h-14, color.RGBA{R: 214, G: 208, B: 194, A: 255})
-	drawRect(img, 8, 10, 6, h-18, color.RGBA{R: 234, G: 229, B: 218, A: 255})
-	drawRect(img, w-10, 10, 4, h-18, color.RGBA{R: 174, G: 166, B: 152, A: 255})
-	drawRect(img, 0, 0, w, 10, color.RGBA{R: 236, G: 230, B: 218, A: 255})
-	drawRect(img, 1, h-8, w-2, 8, color.RGBA{R: 168, G: 160, B: 146, A: 255})
-	return img
-}
-
-func makeTreeSprite(w, h int) *ebiten.Image {
-	img := ebiten.NewImage(w, h)
-	drawRect(img, w/2-4, h-24, 8, 24, color.RGBA{R: 118, G: 76, B: 44, A: 255})
-	drawCircle(img, float64(w)/2, 22, 19, color.RGBA{R: 46, G: 118, B: 56, A: 255})
-	drawCircle(img, float64(w)/2-7, 26, 13, color.RGBA{R: 58, G: 142, B: 68, A: 255})
-	drawCircle(img, float64(w)/2+7, 25, 13, color.RGBA{R: 42, G: 108, B: 52, A: 255})
-	drawCircle(img, float64(w)/2-2, 15, 13, color.RGBA{R: 84, G: 172, B: 88, A: 255})
-	return img
-}
-
-func makeCrateSprite(w, h int) *ebiten.Image {
-	img := ebiten.NewImage(w, h)
-	drawRect(img, 0, 0, w, h, color.RGBA{R: 110, G: 72, B: 38, A: 255})
-	drawRect(img, 3, 3, w-6, h-6, color.RGBA{R: 174, G: 122, B: 68, A: 255})
-	drawRect(img, 3, h/2-1, w-6, 3, color.RGBA{R: 126, G: 82, B: 44, A: 255})
-	drawRect(img, w/2-1, 3, 3, h-6, color.RGBA{R: 126, G: 82, B: 44, A: 255})
-	return img
-}
-
-func makeLanternSprite(w, h int) *ebiten.Image {
-	img := ebiten.NewImage(w, h)
-	drawRect(img, 6, h-8, w-12, 8, color.RGBA{R: 120, G: 124, B: 132, A: 255})
-	drawRect(img, w/2-2, 18, 4, h-24, color.RGBA{R: 58, G: 64, B: 74, A: 255})
-	drawRect(img, 4, 2, w-8, 4, color.RGBA{R: 50, G: 56, B: 66, A: 255})
-	drawRect(img, 6, 6, w-12, 12, color.RGBA{R: 255, G: 196, B: 68, A: 255})
-	drawRect(img, 9, 8, w-18, 8, color.RGBA{R: 255, G: 242, B: 170, A: 255})
-	drawRect(img, 5, 18, w-10, 3, color.RGBA{R: 50, G: 56, B: 66, A: 255})
-	return img
-}
-
-func makeAdventurerSprite(w, h int) *ebiten.Image {
-	img := ebiten.NewImage(w, h)
-	drawRect(img, 6, h-6, 6, 6, color.RGBA{R: 78, G: 50, B: 32, A: 255})
-	drawRect(img, w-12, h-6, 6, 6, color.RGBA{R: 78, G: 50, B: 32, A: 255})
-	drawRect(img, 5, 14, w-10, 16, color.RGBA{R: 48, G: 132, B: 214, A: 255})
-	drawRect(img, 5, 22, w-10, 3, color.RGBA{R: 218, G: 168, B: 64, A: 255})
-	drawRect(img, 6, 3, w-12, 12, color.RGBA{R: 244, G: 204, B: 168, A: 255})
-	drawRect(img, 5, 1, w-10, 5, color.RGBA{R: 218, G: 76, B: 64, A: 255})
-	drawRect(img, 9, 9, 2, 3, color.RGBA{R: 28, G: 32, B: 42, A: 255})
-	drawRect(img, w-11, 9, 2, 3, color.RGBA{R: 28, G: 32, B: 42, A: 255})
-	return img
-}
-
-func drawRect(dst *ebiten.Image, x, y, w, h int, col color.RGBA) {
-	if w <= 0 || h <= 0 {
-		return
-	}
-	sub := ebiten.NewImage(w, h)
-	sub.Fill(col)
-	var op ebiten.DrawImageOptions
-	op.GeoM.Translate(float64(x), float64(y))
-	dst.DrawImage(sub, &op)
-	sub.Deallocate()
-}
-
-func drawCircle(dst *ebiten.Image, cx, cy, r float64, col color.RGBA) {
-	b := dst.Bounds()
-	r2 := r * r
-	for y := b.Min.Y; y < b.Max.Y; y++ {
-		dy := float64(y) + 0.5 - cy
-		for x := b.Min.X; x < b.Max.X; x++ {
-			dx := float64(x) + 0.5 - cx
-			if dx*dx+dy*dy <= r2 {
-				dst.Set(x, y, col)
-			}
-		}
-	}
-}
-
 func main() {
-	game := NewGame()
+	engine := katsu2d.NewEngine(
+		katsu2d.WithWindowSize(WindowWidth, WindowHeight),
+		katsu2d.WithWindowTitle("Katsu2D - Shadow System Demo"),
+		katsu2d.WithWindowResizeMode(ebiten.WindowResizingModeEnabled),
+		katsu2d.WithClearColor(color.RGBA{R: 38, G: 58, B: 38, A: 255}),
+	)
+	if err := engine.InitAssetReader("../assets/assets.pak", []byte("katsu2d-examples-shared-key-2026")); err != nil {
+		log.Fatal(err)
+	}
+	defer engine.CloseAssetReader()
+
+	game := NewGame(engine)
 	if err := game.engine.Run(); err != nil {
 		log.Fatal(err)
 	}

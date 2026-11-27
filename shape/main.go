@@ -20,6 +20,9 @@ const (
 	StrokeWidth = float32(5)
 
 	TagHeroShape = "hero_shape"
+
+	AssetPackPath = "../assets/assets.pak"
+	AssetPackKey  = "katsu2d-examples-shared-key-2026"
 )
 
 const (
@@ -288,8 +291,13 @@ func NewGame() *Game {
 		katsu2d.WithClearColor(color.RGBA{R: 15, G: 19, B: 28, A: 255}),
 	)
 
+	if err := g.engine.InitAssetReader(AssetPackPath, []byte(AssetPackKey)); err != nil {
+		log.Fatal(err)
+	}
+	fontID := g.engine.FontManager().LoadFromAssetPacker("fonts/pixel_code.otf")
+
 	hudWorld := g.engine.World()
-	hudTextEnt := buildHUD(hudWorld, 728, 60)
+	hudTextEnt := buildHUD(hudWorld, 728, 60, fontID)
 	g.engine.AddOverlaySystem(
 		katsu2d.NewLayerSystem(
 			WindowWidth, WindowHeight,
@@ -391,7 +399,7 @@ func NewGame() *Game {
 
 			lt := katsu2d.NewTransformComponent()
 			lt.Position = katsu2d.Point{X: x + CardWidth*0.5, Y: y + CardHeight - 32}
-			label := katsu2d.NewTextComponent(spec.label, 0, 13, color.RGBA{R: 222, G: 232, B: 246, A: 255})
+			label := katsu2d.NewTextComponent(spec.label, fontID, 13, color.RGBA{R: 222, G: 232, B: 246, A: 255})
 			label.Alignment = katsu2d.TextAlignmentMiddleCenter
 			labelBuilder.NewEntityWith(lt, label)
 		}
@@ -403,7 +411,7 @@ func NewGame() *Game {
 	return g
 }
 
-func buildHUD(world *teishoku.World, width, height float32) teishoku.Entity {
+func buildHUD(world *teishoku.World, width, height float32, fontID int) teishoku.Entity {
 	panel := katsu2d.NewRectangleShape(width, height, color.RGBA{R: 12, G: 16, B: 26, A: 220})
 	panel.SetCornerRadius(8, 8, 8, 8)
 	panel.SetStroke(1.5, color.RGBA{R: 68, G: 108, B: 158, A: 220})
@@ -417,13 +425,16 @@ func buildHUD(world *teishoku.World, width, height float32) teishoku.Entity {
 
 	tt := katsu2d.NewTransformComponent()
 	tt.Position = katsu2d.Point{X: 52, Y: 28}
-	txt := katsu2d.NewTextComponent("", 0, 12, color.RGBA{R: 230, G: 240, B: 250, A: 255})
+	txt := katsu2d.NewTextComponent("", fontID, 12, color.RGBA{R: 230, G: 240, B: 250, A: 255})
 	txt.LineSpacing = 17
 	return teishoku.NewBuilder2[katsu2d.TransformComponent, katsu2d.TextComponent](world).NewEntityWith(tt, txt)
 }
 
 func main() {
 	game := NewGame()
+	defer game.engine.CloseAssetReader()
+	defer game.engine.Dispose()
+
 	if err := game.engine.Run(); err != nil {
 		log.Fatal(err)
 	}

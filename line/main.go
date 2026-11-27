@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"image/color"
 	"log"
-	"math"
 
 	"github.com/edwinsyarief/katsu2d"
 	"github.com/edwinsyarief/teishoku"
@@ -25,8 +24,6 @@ const (
 	lineStepW    = 2.0
 
 	handleTexSize = 28
-	lineTexWidth  = 64
-	lineTexHeight = 32
 )
 
 const (
@@ -486,191 +483,6 @@ func onOff(v bool) string {
 	return "OFF"
 }
 
-func smoothStep(edge0, edge1, x float64) float64 {
-	t := katsu2d.Clamp((x-edge0)/(edge1-edge0), 0.0, 1.0)
-	return t * t * (3.0 - 2.0*t)
-}
-
-// makeRopeTexture generates a seamless 64x32 braided rope texture with twisted fiber shading.
-func makeRopeTexture(w, h int) *ebiten.Image {
-	img := ebiten.NewImage(w, h)
-	pixels := make([]byte, w*h*4)
-
-	for y := range h {
-		v := (float64(y)+0.5)/float64(h) - 0.5
-		av := math.Abs(v)
-		edgeAlpha := 1.0 - smoothStep(0.39, 0.46, av)
-		if edgeAlpha <= 0 {
-			continue
-		}
-		cyl := math.Sqrt(math.Max(0.0, 1.0-(av/0.46)*(av/0.46)))
-
-		for x := range w {
-			u := float64(x) / float64(w)
-			s1 := 0.5 + 0.5*math.Cos(2.0*math.Pi*(u*3.0+v*1.55))
-			s2 := 0.5 + 0.5*math.Cos(2.0*math.Pi*(u*3.0-v*1.55))
-			weave := math.Max(s1, s2)
-			groove := math.Abs(s1 - s2)
-			fiber := 0.84 + 0.16*math.Cos(2.0*math.Pi*(u*12.0+v*4.0))
-
-			lum := (0.28 + 0.62*math.Pow(weave, 1.35) + 0.14*groove) * fiber * (0.42 + 0.58*cyl)
-			r := katsu2d.Clamp(lum*1.04, 0.0, 1.0)
-			g := katsu2d.Clamp(lum*0.97, 0.0, 1.0)
-			b := katsu2d.Clamp(lum*0.86, 0.0, 1.0)
-
-			c := katsu2d.PremultiplyRGBA(r, g, b, edgeAlpha)
-			idx := (y*w + x) * 4
-			pixels[idx] = c.R
-			pixels[idx+1] = c.G
-			pixels[idx+2] = c.B
-			pixels[idx+3] = c.A
-		}
-	}
-
-	img.WritePixels(pixels)
-	return img
-}
-
-// makeCircuitTexture generates a seamless 64x32 neon PCB conduit with traces, jogs, and glowing vias.
-func makeCircuitTexture(w, h int) *ebiten.Image {
-	img := ebiten.NewImage(w, h)
-	pixels := make([]byte, w*h*4)
-
-	for y := range h {
-		v := (float64(y)+0.5)/float64(h) - 0.5
-		av := math.Abs(v)
-		bodyAlpha := 1.0 - smoothStep(0.41, 0.47, av)
-		if bodyAlpha <= 0 {
-			continue
-		}
-
-		// Outer power rails.
-		outerRail := math.Exp(-math.Pow((av-0.34)/0.045, 2.0))
-		// Central high-speed bus.
-		centerBus := math.Exp(-math.Pow(v/0.055, 2.0))
-
-		for x := range w {
-			u := float64(x) / float64(w)
-
-			// Stepped trace that jogs cleanly between two tracks seamlessly over u in [0,1).
-			jog := 0.16 + 0.08*math.Tanh(4.0*math.Sin(2.0*math.Pi*u))
-			traceDist := math.Abs(av - jog)
-			sideTrace := math.Exp(-math.Pow(traceDist/0.038, 2.0))
-
-			// Glowing circular nodes/vias at u = 0.25 and u = 0.75.
-			du1 := math.Abs(u - 0.25)
-			du2 := math.Abs(u - 0.75)
-			nodeA := math.Exp(-(du1*du1*64.0 + (v-0.16)*(v-0.16)*64.0))
-			nodeB := math.Exp(-(du2*du2*64.0 + (v+0.16)*(v+0.16)*64.0))
-
-			// Traveling pulse highlight on the center bus.
-			pulse := 0.45 + 0.55*math.Pow(0.5+0.5*math.Cos(2.0*math.Pi*(u*2.0)), 3.0)
-			glow := math.Max(outerRail*0.85, math.Max(centerBus*pulse, math.Max(sideTrace*0.85, math.Max(nodeA, nodeB))))
-			glow = katsu2d.Clamp(glow, 0.0, 1.0)
-
-			// Dark slate conduit base + crisp neon traces so vertex gradient colors pop.
-			r := 0.10 + 0.85*glow
-			g := 0.15 + 0.85*glow
-			b := 0.24 + 0.76*glow
-			a := bodyAlpha * (0.72 + 0.28*glow)
-
-			c := katsu2d.PremultiplyRGBA(r, g, b, a)
-			idx := (y*w + x) * 4
-			pixels[idx] = c.R
-			pixels[idx+1] = c.G
-			pixels[idx+2] = c.B
-			pixels[idx+3] = c.A
-		}
-	}
-
-	img.WritePixels(pixels)
-	return img
-}
-
-// makeChevronTexture generates a seamless 64x32 directional energy chevron pattern.
-func makeChevronTexture(w, h int) *ebiten.Image {
-	img := ebiten.NewImage(w, h)
-	pixels := make([]byte, w*h*4)
-
-	for y := range h {
-		v := (float64(y)+0.5)/float64(h) - 0.5
-		av := math.Abs(v)
-		edgeAlpha := 1.0 - smoothStep(0.39, 0.47, av)
-		if edgeAlpha <= 0 {
-			continue
-		}
-		coreSpine := math.Exp(-v * v * 22.0)
-
-		for x := range w {
-			u := float64(x) / float64(w)
-			phase := u*2.0 - av*1.45
-			frac := phase - math.Floor(phase)
-
-			// Crisp forward-facing chevron band + soft trailing wake.
-			band := math.Exp(-math.Pow((frac-0.58)/0.14, 2.0))
-			wake := math.Max(0.0, 1.0-math.Abs(frac-0.38)/0.38) * 0.35
-
-			intensity := katsu2d.Clamp(0.22+0.68*band+0.25*wake+0.42*coreSpine, 0.0, 1.0)
-			alpha := edgeAlpha * katsu2d.Clamp(0.35+0.65*band+0.25*coreSpine, 0.0, 1.0)
-
-			c := katsu2d.PremultiplyRGBA(intensity, intensity, intensity, alpha)
-			idx := (y*w + x) * 4
-			pixels[idx] = c.R
-			pixels[idx+1] = c.G
-			pixels[idx+2] = c.B
-			pixels[idx+3] = c.A
-		}
-	}
-
-	img.WritePixels(pixels)
-	return img
-}
-
-func makeHandleImage(size int) *ebiten.Image {
-	img := ebiten.NewImage(size, size)
-	pixels := make([]byte, size*size*4)
-
-	center := float64(size) * 0.5
-	maxR := center - 1.0
-
-	for y := range size {
-		dy := (float64(y) + 0.5) - center
-		for x := range size {
-			dx := (float64(x) + 0.5) - center
-			dist := math.Hypot(dx, dy)
-
-			var alpha float64
-			switch {
-			case dist <= 2.3:
-				// Bright inner core
-				alpha = 0.95
-			case dist <= 3.7:
-				// Dark separator ring between core and outer bezel
-				alpha = 0.22
-			case dist <= 5.6:
-				// Crisp outer ring
-				alpha = 0.92
-			case dist <= maxR:
-				// Soft outer radial glow
-				t := 1.0 - (dist-5.6)/(maxR-5.6)
-				alpha = 0.42 * t * t
-			}
-
-			if alpha > 0 {
-				c := katsu2d.PremultiplyRGBA(1.0, 1.0, 1.0, alpha)
-				idx := (y*size + x) * 4
-				pixels[idx] = c.R
-				pixels[idx+1] = c.G
-				pixels[idx+2] = c.B
-				pixels[idx+3] = c.A
-			}
-		}
-	}
-
-	img.WritePixels(pixels)
-	return img
-}
-
 func buildHUD(world *teishoku.World, width, height float32) teishoku.Entity {
 	panel := katsu2d.NewRectangleShape(width, height, color.RGBA{R: 9, G: 15, B: 28, A: 224})
 	panel.SetCornerRadius(8, 8, 8, 8)
@@ -695,16 +507,9 @@ type Game struct {
 	engine *katsu2d.Engine
 }
 
-// NewGame initializes the engine, HUD overlay layer, and interactive blueprint line scene.
-func NewGame() *Game {
-	g := &Game{}
-
-	g.engine = katsu2d.NewEngine(
-		katsu2d.WithWindowSize(windowWidth, windowHeight),
-		katsu2d.WithWindowTitle("Katsu2D - Vector Blueprint Line Studio"),
-		katsu2d.WithWindowResizeMode(ebiten.WindowResizingModeEnabled),
-		katsu2d.WithClearColor(color.RGBA{R: 13, G: 21, B: 36, A: 255}),
-	)
+// NewGame initializes the HUD overlay layer and interactive blueprint line scene.
+func NewGame(engine *katsu2d.Engine) *Game {
+	g := &Game{engine: engine}
 
 	hudWorld := g.engine.World()
 	hudTextEnt := buildHUD(hudWorld, hudWidth, hudHeight)
@@ -717,7 +522,16 @@ func NewGame() *Game {
 		),
 	)
 
+	tm := g.engine.TextureManager()
 	lineSys := NewLineStudioSystem(hudWorld, hudTextEnt)
+	lineSys.handleTexID = tm.LoadFromAssetPacker("textures/handle_dot.png")
+	lineSys.patternTexIDs = [3]int{
+		tm.LoadFromAssetPacker("textures/line_rope.png"),
+		tm.LoadFromAssetPacker("textures/line_circuit.png"),
+		tm.LoadFromAssetPacker("textures/line_chevron.png"),
+	}
+	lineSys.line.SetTexture(tm.Get(lineSys.patternTexIDs[lineSys.patternIdx]))
+
 	sceneLayer := katsu2d.NewLayerSystem(
 		windowWidth, windowHeight,
 		katsu2d.AddSystem(lineSys),
@@ -729,14 +543,6 @@ func NewGame() *Game {
 	scene.AddSystem(sceneLayer)
 
 	scene.OnEnter = func(e *katsu2d.Engine) {
-		tm := e.TextureManager()
-		lineSys.handleTexID = tm.Add(makeHandleImage(handleTexSize))
-		lineSys.patternTexIDs = [3]int{
-			tm.Add(makeRopeTexture(lineTexWidth, lineTexHeight)),
-			tm.Add(makeCircuitTexture(lineTexWidth, lineTexHeight)),
-			tm.Add(makeChevronTexture(lineTexWidth, lineTexHeight)),
-		}
-		lineSys.line.SetTexture(tm.Get(lineSys.patternTexIDs[lineSys.patternIdx]))
 		teishoku.NewBuilder[katsu2d.InputComponent](scene.World()).NewEntityWith(
 			katsu2d.NewInputComponent(lineBindings),
 		)
@@ -749,7 +555,18 @@ func NewGame() *Game {
 }
 
 func main() {
-	game := NewGame()
+	engine := katsu2d.NewEngine(
+		katsu2d.WithWindowSize(windowWidth, windowHeight),
+		katsu2d.WithWindowTitle("Katsu2D - Vector Blueprint Line Studio"),
+		katsu2d.WithWindowResizeMode(ebiten.WindowResizingModeEnabled),
+		katsu2d.WithClearColor(color.RGBA{R: 13, G: 21, B: 36, A: 255}),
+	)
+	if err := engine.InitAssetReader("../assets/assets.pak", []byte("katsu2d-examples-shared-key-2026")); err != nil {
+		log.Fatal(err)
+	}
+	defer engine.CloseAssetReader()
+
+	game := NewGame(engine)
 	if err := game.engine.Run(); err != nil {
 		log.Fatal(err)
 	}

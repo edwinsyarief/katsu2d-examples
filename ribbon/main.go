@@ -28,9 +28,7 @@ const (
 	WidthStep    = 4.0
 	DefaultWidth = 26.0
 
-	GlowSpriteSize  = 36
-	RibbonTexWidth  = 64
-	RibbonTexHeight = 32
+	GlowSpriteSize = 36
 )
 
 const (
@@ -167,22 +165,18 @@ type RibbonSystem struct {
 
 // NewRibbonSystem creates a RibbonSystem configured with cosmic grid lines,
 // textured Catmull-Rom ribbon trails, a glow head sprite, and HUD linkage.
-func NewRibbonSystem(hudWorld *teishoku.World, hudTextEnt teishoku.Entity, glowImg *ebiten.Image) *RibbonSystem {
+func NewRibbonSystem(hudWorld *teishoku.World, hudTextEnt teishoku.Entity, glowImg *ebiten.Image, ribbonTextures [3]*ebiten.Image) *RibbonSystem {
 	grid := katsu2d.NewGridLine(katsu2d.V(0, 0), 50, 12, 16, 1.0)
 	grid.SetColor(color.RGBA{R: 26, G: 32, B: 56, A: 90})
 
 	s := &RibbonSystem{
-		hudWorld:     hudWorld,
-		hudTextEnt:   hudTextEnt,
-		grid:         grid,
-		cursorRibbon: newConfiguredRibbon(),
-		cometRibbon:  newConfiguredRibbon(),
-		glowImg:      glowImg,
-		ribbonTextures: [3]*ebiten.Image{
-			makeArcaneStreamTexture(RibbonTexWidth, RibbonTexHeight),
-			makePlasmaBoltTexture(RibbonTexWidth, RibbonTexHeight),
-			makeStarburstFlowTexture(RibbonTexWidth, RibbonTexHeight),
-		},
+		hudWorld:       hudWorld,
+		hudTextEnt:     hudTextEnt,
+		grid:           grid,
+		cursorRibbon:   newConfiguredRibbon(),
+		cometRibbon:    newConfiguredRibbon(),
+		glowImg:        glowImg,
+		ribbonTextures: ribbonTextures,
 		gridOpts: ebiten.DrawTrianglesOptions{
 			AntiAlias: true,
 		},
@@ -216,20 +210,6 @@ func newConfiguredRibbon() *katsu2d.RibbonTrails {
 // SetSceneLayer assigns the LayerSystem used to convert screen cursor positions into canvas coordinates.
 func (s *RibbonSystem) SetSceneLayer(layer *katsu2d.LayerSystem) {
 	s.sceneLayer = layer
-}
-
-// Dispose releases GPU resources owned directly by the RibbonSystem.
-func (s *RibbonSystem) Dispose() {
-	if s.glowImg != nil {
-		s.glowImg.Deallocate()
-		s.glowImg = nil
-	}
-	for i := range s.ribbonTextures {
-		if s.ribbonTextures[i] != nil {
-			s.ribbonTextures[i].Deallocate()
-			s.ribbonTextures[i] = nil
-		}
-	}
 }
 
 // Initialize caches ECS filters and HUD text builders.
@@ -441,21 +421,14 @@ type Game struct {
 }
 
 // NewGame initializes the cosmic starfield backdrop, HUD overlay, and ribbon showcase scene.
-func NewGame() *Game {
-	g := &Game{}
-
-	g.engine = katsu2d.NewEngine(
-		katsu2d.WithWindowSize(WindowWidth, WindowHeight),
-		katsu2d.WithWindowTitle("Katsu2D - Cosmic Ribbon Trails"),
-		katsu2d.WithWindowResizeMode(ebiten.WindowResizingModeEnabled),
-		katsu2d.WithClearColor(color.RGBA{R: 10, G: 12, B: 24, A: 255}),
-	)
+func NewGame(engine *katsu2d.Engine) *Game {
+	g := &Game{engine: engine}
 
 	tm := g.engine.TextureManager()
 	globalWorld := g.engine.World()
 
-	// Procedural cosmic starfield & nebula backdrop on Engine background layer.
-	bgTex := tm.Add(makeCosmicBackdrop(WindowWidth, WindowHeight))
+	// Cosmic starfield & nebula backdrop on Engine background layer.
+	bgTex := tm.LoadFromAssetPacker("backdrops/cosmic_bg.png")
 	teishoku.NewBuilder2[katsu2d.TransformComponent, katsu2d.SpriteComponent](globalWorld).NewEntityWith(
 		katsu2d.NewTransformComponent(),
 		katsu2d.NewSpriteComponent(bgTex, WindowWidth, WindowHeight),
@@ -478,8 +451,13 @@ func NewGame() *Game {
 		),
 	)
 
-	glowImg := makeGlowSprite(GlowSpriteSize)
-	ribbonSys := NewRibbonSystem(globalWorld, hudTextEnt, glowImg)
+	glowTexID := tm.LoadFromAssetPacker("textures/glow_dot.png")
+	ribbonTextures := [3]*ebiten.Image{
+		tm.Get(tm.LoadFromAssetPacker("textures/ribbon_arcane.png")),
+		tm.Get(tm.LoadFromAssetPacker("textures/ribbon_plasma.png")),
+		tm.Get(tm.LoadFromAssetPacker("textures/ribbon_starburst.png")),
+	}
+	ribbonSys := NewRibbonSystem(globalWorld, hudTextEnt, tm.Get(glowTexID), ribbonTextures)
 	sceneLayer := katsu2d.NewLayerSystem(
 		WindowWidth, WindowHeight,
 		katsu2d.AddSystem(ribbonSys),
@@ -497,7 +475,6 @@ func NewGame() *Game {
 	}
 	scene.OnExit = func(e *katsu2d.Engine) {
 		sceneLayer.Dispose()
-		ribbonSys.Dispose()
 	}
 
 	g.engine.AddScene("ribbon", scene)
@@ -525,170 +502,6 @@ func buildHUD(world *teishoku.World, width, height float32) teishoku.Entity {
 	return teishoku.NewBuilder2[katsu2d.TransformComponent, katsu2d.TextComponent](world).NewEntityWith(tt, txt)
 }
 
-func makeCosmicBackdrop(w, h int) *ebiten.Image {
-	img := ebiten.NewImage(w, h)
-	pixels := make([]byte, w*h*4)
-
-	fw := float64(w)
-	fh := float64(h)
-
-	for y := range h {
-		fy := float64(y)
-		ny := (fy/fh - 0.5) * 2.0
-		row := y * w
-		for x := range w {
-			fx := float64(x)
-			nx := (fx/fw - 0.5) * 2.0
-
-			// Deep cosmic vignette base.
-			distEdge := math.Sqrt(nx*nx + ny*ny)
-			vig := katsu2d.Clamp(1.0-0.35*distEdge, 0.55, 1.0)
-			r := 9.0 * vig
-			g := 11.0 * vig
-			b := 24.0 * vig
-
-			// Subtle radial nebula cloud 1 (indigo-violet, upper-left).
-			dx1 := (fx - fw*0.28) / (fw * 0.42)
-			dy1 := (fy - fh*0.36) / (fh * 0.44)
-			d1 := dx1*dx1 + dy1*dy1
-			if d1 < 1.0 {
-				w1 := (1.0 - d1)
-				w1 *= w1
-				r += 24.0 * w1
-				g += 14.0 * w1
-				b += 46.0 * w1
-			}
-
-			// Subtle radial nebula cloud 2 (deep cerulean-teal, lower-right).
-			dx2 := (fx - fw*0.74) / (fw * 0.45)
-			dy2 := (fy - fh*0.66) / (fh * 0.46)
-			d2 := dx2*dx2 + dy2*dy2
-			if d2 < 1.0 {
-				w2 := (1.0 - d2)
-				w2 *= w2
-				r += 10.0 * w2
-				g += 26.0 * w2
-				b += 44.0 * w2
-			}
-
-			// Subtle central cosmic core bloom.
-			dx3 := (fx - fw*0.50) / (fw * 0.34)
-			dy3 := (fy - fh*0.54) / (fh * 0.34)
-			d3 := dx3*dx3 + dy3*dy3
-			if d3 < 1.0 {
-				w3 := (1.0 - d3)
-				w3 *= w3
-				r += 14.0 * w3
-				g += 12.0 * w3
-				b += 28.0 * w3
-			}
-
-			idx := (row + x) * 4
-			pixels[idx] = uint8(katsu2d.Clamp(r, 0, 255))
-			pixels[idx+1] = uint8(katsu2d.Clamp(g, 0, 255))
-			pixels[idx+2] = uint8(katsu2d.Clamp(b, 0, 255))
-			pixels[idx+3] = 255
-		}
-	}
-
-	img.WritePixels(pixels)
-
-	// Procedural starfield layers using temporary star sprites that are deallocated immediately.
-	rng := katsu2d.RandomWithSeed(42, 1337)
-	star1 := ebiten.NewImage(1, 1)
-	star2 := ebiten.NewImage(2, 2)
-	var op ebiten.DrawImageOptions
-
-	for range 150 {
-		sx := rng.FloatRange(4, fw-4)
-		sy := rng.FloatRange(4, fh-4)
-		a := uint8(rng.IntRange(75, 190))
-		tint := rng.IntRange(0, 3)
-		var col color.RGBA
-		switch tint {
-		case 0:
-			col = color.RGBA{R: a, G: a, B: minUint8(a, 35), A: 255}
-		case 1:
-			col = color.RGBA{R: minUint8(a, 15), G: a, B: a, A: 255}
-		default:
-			col = color.RGBA{R: a, G: minUint8(a, 10), B: minUint8(a, 25), A: 255}
-		}
-		star1.Fill(col)
-		op.GeoM.Reset()
-		op.GeoM.Translate(sx, sy)
-		img.DrawImage(star1, &op)
-	}
-
-	for range 32 {
-		sx := rng.FloatRange(8, fw-8)
-		sy := rng.FloatRange(8, fh-8)
-		a := uint8(rng.IntRange(140, 235))
-		star2.Fill(color.RGBA{R: a, G: a, B: minUint8(a, 20), A: 255})
-		op.GeoM.Reset()
-		op.GeoM.Translate(sx, sy)
-		img.DrawImage(star2, &op)
-	}
-
-	star1.Deallocate()
-	star2.Deallocate()
-
-	// Soft hero stars with subtle radial halos.
-	haloImg := makeGlowSprite(16)
-	heroCols := []color.RGBA{
-		{R: 180, G: 215, B: 255, A: 185},
-		{R: 255, G: 225, B: 175, A: 185},
-		{R: 215, G: 185, B: 255, A: 185},
-	}
-	for i := range 10 {
-		sx := rng.FloatRange(24, fw-24)
-		sy := rng.FloatRange(90, fh-24)
-		col := heroCols[i%len(heroCols)]
-		op.GeoM.Reset()
-		op.GeoM.Translate(sx-8, sy-8)
-		op.ColorScale = katsu2d.RGBAToColorScale(col)
-		img.DrawImage(haloImg, &op)
-	}
-	haloImg.Deallocate()
-
-	return img
-}
-
-func minUint8(base, add uint8) uint8 {
-	if int(base)+int(add) > 255 {
-		return 255
-	}
-	return base + add
-}
-
-func makeGlowSprite(size int) *ebiten.Image {
-	img := ebiten.NewImage(size, size)
-	pixels := make([]byte, size*size*4)
-	center := float64(size) * 0.5
-	invRadius := 1.0 / center
-
-	for y := range size {
-		dy := (float64(y) + 0.5 - center) * invRadius
-		row := y * size
-		for x := range size {
-			dx := (float64(x) + 0.5 - center) * invRadius
-			dist := math.Sqrt(dx*dx + dy*dy)
-			if dist < 1.0 {
-				t := 1.0 - dist
-				glow := t * t * (0.45 + 0.55*t)
-				v := uint8(katsu2d.Clamp(glow*255.0, 0, 255))
-				idx := (row + x) * 4
-				pixels[idx] = v
-				pixels[idx+1] = v
-				pixels[idx+2] = v
-				pixels[idx+3] = v
-			}
-		}
-	}
-
-	img.WritePixels(pixels)
-	return img
-}
-
 func texModeName(mode katsu2d.LineTextureMode) string {
 	switch mode {
 	case katsu2d.LineTextureNone:
@@ -709,144 +522,19 @@ func onOff(v bool) string {
 	return "OFF"
 }
 
-// makeArcaneStreamTexture creates a seamless 64x32 intertwined arcane ribbon texture.
-func makeArcaneStreamTexture(w, h int) *ebiten.Image {
-	img := ebiten.NewImage(w, h)
-	pixels := make([]byte, w*h*4)
-
-	for y := range h {
-		v := (float64(y)+0.5)/float64(h) - 0.5
-		av := math.Abs(v)
-		edgeEnv := katsu2d.Clamp(1.0-av/0.48, 0.0, 1.0)
-		edgeEnv = edgeEnv * edgeEnv * (3.0 - 2.0*edgeEnv)
-		if edgeEnv <= 0 {
-			continue
-		}
-		coreAura := math.Exp(-v * v * 16.0)
-
-		for x := range w {
-			u := float64(x) / float64(w)
-			wave1 := 0.20 * math.Sin(2.0*math.Pi*(u*2.0))
-			wave2 := -0.20 * math.Sin(2.0*math.Pi*(u*2.0))
-			strand1 := math.Exp(-math.Pow((v-wave1)/0.075, 2.0))
-			strand2 := math.Exp(-math.Pow((v-wave2)/0.075, 2.0))
-			sigilPulse := 0.55 + 0.45*math.Cos(2.0*math.Pi*(u*4.0))
-
-			val := katsu2d.Clamp((0.35*coreAura+0.78*math.Max(strand1, strand2)*sigilPulse)*edgeEnv, 0.0, 1.0)
-			if val > 0 {
-				c := katsu2d.PremultiplyRGBA(val, val, val, val)
-				idx := (y*w + x) * 4
-				pixels[idx] = c.R
-				pixels[idx+1] = c.G
-				pixels[idx+2] = c.B
-				pixels[idx+3] = c.A
-			}
-		}
-	}
-
-	img.WritePixels(pixels)
-	return img
-}
-
-// makePlasmaBoltTexture creates a seamless 64x32 jagged high-voltage plasma arc texture.
-func makePlasmaBoltTexture(w, h int) *ebiten.Image {
-	img := ebiten.NewImage(w, h)
-	pixels := make([]byte, w*h*4)
-
-	for y := range h {
-		v := (float64(y)+0.5)/float64(h) - 0.5
-		av := math.Abs(v)
-		edgeEnv := katsu2d.Clamp(1.0-av/0.48, 0.0, 1.0)
-		if edgeEnv <= 0 {
-			continue
-		}
-
-		for x := range w {
-			u := float64(x) / float64(w)
-			arcCenter := 0.11*math.Sin(2.0*math.Pi*u*2.0) +
-				0.06*math.Sin(2.0*math.Pi*u*5.0) +
-				0.03*math.Cos(2.0*math.Pi*u*9.0)
-			secCenter := -0.13*math.Cos(2.0*math.Pi*u*3.0) +
-				0.05*math.Sin(2.0*math.Pi*u*7.0)
-
-			mainCore := math.Exp(-math.Pow((v-arcCenter)/0.045, 2.0))
-			mainHalo := math.Exp(-math.Pow((v-arcCenter)/0.14, 2.0)) * 0.45
-			secArc := math.Exp(-math.Pow((v-secCenter)/0.055, 2.0)) * 0.65
-
-			val := katsu2d.Clamp((mainCore+mainHalo+secArc)*edgeEnv, 0.0, 1.0)
-			if val > 0 {
-				c := katsu2d.PremultiplyRGBA(val, val, val, val)
-				idx := (y*w + x) * 4
-				pixels[idx] = c.R
-				pixels[idx+1] = c.G
-				pixels[idx+2] = c.B
-				pixels[idx+3] = c.A
-			}
-		}
-	}
-
-	img.WritePixels(pixels)
-	return img
-}
-
-// makeStarburstFlowTexture creates a seamless 64x32 stardust & 4-point starburst ribbon texture.
-func makeStarburstFlowTexture(w, h int) *ebiten.Image {
-	img := ebiten.NewImage(w, h)
-	pixels := make([]byte, w*h*4)
-
-	stars := [4][3]float64{
-		{0.125, -0.12, 1.0},
-		{0.375, 0.14, 0.85},
-		{0.625, -0.06, 0.95},
-		{0.875, 0.11, 0.80},
-	}
-
-	for y := range h {
-		v := (float64(y)+0.5)/float64(h) - 0.5
-		av := math.Abs(v)
-		edgeEnv := katsu2d.Clamp(1.0-av/0.48, 0.0, 1.0)
-		edgeEnv = edgeEnv * edgeEnv * (3.0 - 2.0*edgeEnv)
-		if edgeEnv <= 0 {
-			continue
-		}
-		mist := math.Exp(-v*v*18.0) * 0.36
-
-		for x := range w {
-			u := float64(x) / float64(w)
-			spark := 0.0
-			for _, st := range stars {
-				du := u - st[0]
-				if du > 0.5 {
-					du -= 1.0
-				} else if du < -0.5 {
-					du += 1.0
-				}
-				dv := v - st[1]
-				r := math.Hypot(du*1.8, dv*1.8)
-				core := math.Exp(-r * r * 55.0)
-				cross := math.Exp(-math.Abs(du)*24.0)*math.Exp(-math.Abs(dv)*5.0) +
-					math.Exp(-math.Abs(dv)*24.0)*math.Exp(-math.Abs(du)*5.0)
-				spark = math.Max(spark, (core+0.72*cross)*st[2])
-			}
-
-			val := katsu2d.Clamp((mist+spark)*edgeEnv, 0.0, 1.0)
-			if val > 0 {
-				c := katsu2d.PremultiplyRGBA(val, val, val, val)
-				idx := (y*w + x) * 4
-				pixels[idx] = c.R
-				pixels[idx+1] = c.G
-				pixels[idx+2] = c.B
-				pixels[idx+3] = c.A
-			}
-		}
-	}
-
-	img.WritePixels(pixels)
-	return img
-}
-
 func main() {
-	game := NewGame()
+	engine := katsu2d.NewEngine(
+		katsu2d.WithWindowSize(WindowWidth, WindowHeight),
+		katsu2d.WithWindowTitle("Katsu2D - Cosmic Ribbon Trails"),
+		katsu2d.WithWindowResizeMode(ebiten.WindowResizingModeEnabled),
+		katsu2d.WithClearColor(color.RGBA{R: 10, G: 12, B: 24, A: 255}),
+	)
+	if err := engine.InitAssetReader("../assets/assets.pak", []byte("katsu2d-examples-shared-key-2026")); err != nil {
+		log.Fatal(err)
+	}
+	defer engine.CloseAssetReader()
+
+	game := NewGame(engine)
 	if err := game.engine.Run(); err != nil {
 		log.Fatal(err)
 	}

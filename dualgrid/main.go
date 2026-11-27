@@ -30,6 +30,9 @@ const (
 	MaxCameraZoom  = 2.5
 
 	MapSavePath = "./maps/editor_map.json"
+
+	AssetPackPath = "../assets/assets.pak"
+	AssetPackKey  = "katsu2d-examples-shared-key-2026"
 )
 
 // Material IDs registered in the DualGridTileset.
@@ -95,6 +98,7 @@ type materialMeta struct {
 	id        katsu2d.DualMaterialID
 	name      string
 	label     string
+	assetPath string
 	swatch    color.RGBA
 	maskStyle katsu2d.DualMaskStyle
 }
@@ -104,6 +108,7 @@ var materialPalette = [MatCount]materialMeta{
 		id:        MatOcean,
 		name:      "Deep Ocean",
 		label:     "[1] Ocean",
+		assetPath: "textures/dualgrid_ocean.png",
 		swatch:    color.RGBA{R: 18, G: 58, B: 112, A: 255},
 		maskStyle: katsu2d.DualMaskSoft,
 	},
@@ -111,6 +116,7 @@ var materialPalette = [MatCount]materialMeta{
 		id:        MatShallows,
 		name:      "Shallow Water",
 		label:     "[2] Shallows",
+		assetPath: "textures/dualgrid_shallows.png",
 		swatch:    color.RGBA{R: 44, G: 148, B: 182, A: 255},
 		maskStyle: katsu2d.DualMaskSoft,
 	},
@@ -118,6 +124,7 @@ var materialPalette = [MatCount]materialMeta{
 		id:        MatSand,
 		name:      "Golden Sand",
 		label:     "[3] Sand",
+		assetPath: "textures/dualgrid_sand.png",
 		swatch:    color.RGBA{R: 230, G: 198, B: 124, A: 255},
 		maskStyle: katsu2d.DualMaskSoft,
 	},
@@ -125,6 +132,7 @@ var materialPalette = [MatCount]materialMeta{
 		id:        MatMeadow,
 		name:      "Sunlit Meadow",
 		label:     "[4] Meadow",
+		assetPath: "textures/dualgrid_meadow.png",
 		swatch:    color.RGBA{R: 88, G: 174, B: 74, A: 255},
 		maskStyle: katsu2d.DualMaskOrganic,
 	},
@@ -132,6 +140,7 @@ var materialPalette = [MatCount]materialMeta{
 		id:        MatHighlands,
 		name:      "Highlands",
 		label:     "[5] Highlands",
+		assetPath: "textures/dualgrid_highlands.png",
 		swatch:    color.RGBA{R: 120, G: 124, B: 118, A: 255},
 		maskStyle: katsu2d.DualMaskRocky,
 	},
@@ -355,7 +364,7 @@ func (s *EditorDemoSystem) Update(w *teishoku.World, dt float64) {
 		s.Initialize(w)
 	}
 
-	// Deallocate procedural staging textures after the first frame flush.
+	// Deallocate dual-grid mask staging images after the first frame flush.
 	if s.frameCount > 0 && len(s.stagingImages) > 0 {
 		s.releaseStaging()
 	}
@@ -617,9 +626,9 @@ func materialName(id katsu2d.DualMaterialID) string {
 	return "Unknown"
 }
 
-// buildProceduralTileset generates 5 crisp 32x32 pixel-art terrain textures using
-// WritePixels RGBA buffers and registers them with built-in dual-grid masks.
-func buildProceduralTileset() (*katsu2d.DualGridTileset, []*ebiten.Image) {
+// buildTileset loads the 5 real 32x32 terrain PNG textures from the shared asset vault
+// and registers them with Katsu2D's built-in dual-grid corner masks.
+func buildTileset(tm *katsu2d.TextureManager) (*katsu2d.DualGridTileset, []*ebiten.Image) {
 	tileset := katsu2d.NewDualGridTileset(TileSize)
 
 	softMask := katsu2d.NewDualGridMask(TileSize, katsu2d.DualMaskSoft)
@@ -635,175 +644,17 @@ func buildProceduralTileset() (*katsu2d.DualGridTileset, []*ebiten.Image) {
 
 	for i := range materialPalette {
 		meta := materialPalette[i]
-		texImg := makeTerrainTexture(meta.id)
+		texID := tm.LoadFromAssetPacker(meta.assetPath)
 		tileset.AddMaterialWithMask(
 			meta.name,
-			texImg,
+			tm.Get(texID),
 			masksByStyle[meta.maskStyle],
 			katsu2d.WithDualMaterialColor(meta.swatch),
 		)
-		staging = append(staging, texImg)
 	}
 
 	tileset.BuildAtlas()
 	return tileset, staging
-}
-
-func makeTerrainTexture(mat katsu2d.DualMaterialID) *ebiten.Image {
-	pixels := make([]byte, TileSize*TileSize*4)
-
-	for py := range TileSize {
-		for px := range TileSize {
-			var c color.RGBA
-			switch mat {
-			case MatOcean:
-				c = sampleOceanPixel(px, py)
-			case MatShallows:
-				c = sampleShallowsPixel(px, py)
-			case MatSand:
-				c = sampleSandPixel(px, py)
-			case MatMeadow:
-				c = sampleMeadowPixel(px, py)
-			case MatHighlands:
-				c = sampleHighlandsPixel(px, py)
-			}
-			idx := (py*TileSize + px) * 4
-			pixels[idx] = c.R
-			pixels[idx+1] = c.G
-			pixels[idx+2] = c.B
-			pixels[idx+3] = 255
-		}
-	}
-
-	img := ebiten.NewImage(TileSize, TileSize)
-	img.WritePixels(pixels)
-	return img
-}
-
-func pixelHash(x, y, salt uint32) uint32 {
-	h := (x&31)*374761393 + (y&31)*668265263 + salt*1442695041
-	h = (h ^ (h >> 13)) * 1274126177
-	return h ^ (h >> 16)
-}
-
-func sampleOceanPixel(px, py int) color.RGBA {
-	u := float64(px) / float64(TileSize)
-	v := float64(py) / float64(TileSize)
-	wave := math.Sin(2*math.Pi*(u*2.0+v*1.0))*0.5 + math.Cos(2*math.Pi*(v*3.0-u*1.0))*0.5
-	h := pixelHash(uint32(px), uint32(py), 11) & 0xFF
-
-	switch {
-	case wave > 0.72 && (px+py)%4 == 0:
-		return color.RGBA{R: 48, G: 108, B: 170, A: 255}
-	case wave > 0.42:
-		return color.RGBA{R: 28, G: 78, B: 136, A: 255}
-	case wave < -0.48 || h < 28:
-		return color.RGBA{R: 13, G: 44, B: 92, A: 255}
-	default:
-		return color.RGBA{R: 18, G: 58, B: 112, A: 255}
-	}
-}
-
-func sampleShallowsPixel(px, py int) color.RGBA {
-	u := float64(px) / float64(TileSize)
-	v := float64(py) / float64(TileSize)
-	caustic := math.Sin(2*math.Pi*(u*3.0+v*2.0)) * math.Cos(2*math.Pi*(u*2.0-v*3.0))
-	h := pixelHash(uint32(px), uint32(py), 23) & 0xFF
-
-	switch {
-	case caustic > 0.56:
-		return color.RGBA{R: 98, G: 198, B: 222, A: 255}
-	case caustic > 0.22:
-		return color.RGBA{R: 64, G: 172, B: 202, A: 255}
-	case caustic < -0.40 || h < 22:
-		return color.RGBA{R: 34, G: 126, B: 162, A: 255}
-	default:
-		return color.RGBA{R: 44, G: 148, B: 182, A: 255}
-	}
-}
-
-func sampleSandPixel(px, py int) color.RGBA {
-	u := float64(px) / float64(TileSize)
-	v := float64(py) / float64(TileSize)
-	dune := math.Sin(2*math.Pi*(u*2.0+v*3.0) + 0.6*math.Cos(2*math.Pi*u*2.0))
-	h := pixelHash(uint32(px), uint32(py), 37) & 0xFF
-
-	switch {
-	case h < 10:
-		return color.RGBA{R: 190, G: 152, B: 88, A: 255}
-	case h > 246:
-		return color.RGBA{R: 248, G: 226, B: 172, A: 255}
-	case dune > 0.45:
-		return color.RGBA{R: 240, G: 210, B: 142, A: 255}
-	case dune < -0.45:
-		return color.RGBA{R: 214, G: 178, B: 104, A: 255}
-	default:
-		return color.RGBA{R: 230, G: 198, B: 124, A: 255}
-	}
-}
-
-func sampleMeadowPixel(px, py int) color.RGBA {
-	h := pixelHash(uint32(px), uint32(py), 53) & 0xFF
-	hAbove := pixelHash(uint32(px), uint32((py+1)&31), 53) & 0xFF
-
-	// Occasional tiny pixel wildflowers / clover flecks.
-	if h == 254 {
-		return color.RGBA{R: 248, G: 238, B: 152, A: 255}
-	}
-	if h == 253 {
-		return color.RGBA{R: 238, G: 158, B: 172, A: 255}
-	}
-	// Crisp 2px vertical grass blade tufts.
-	if h > 218 {
-		return color.RGBA{R: 118, G: 200, B: 88, A: 255}
-	}
-	if hAbove > 218 {
-		return color.RGBA{R: 66, G: 142, B: 56, A: 255}
-	}
-	if h < 34 {
-		return color.RGBA{R: 74, G: 156, B: 64, A: 255}
-	}
-	return color.RGBA{R: 88, G: 174, B: 74, A: 255}
-}
-
-func sampleHighlandsPixel(px, py int) color.RGBA {
-	// Periodic faceted stone cobble/slab grid.
-	cellX := px / 8
-	cellY := py / 8
-	lx := px % 8
-	ly := py % 8
-	if cellY%2 == 1 {
-		shifted := (px + 4) % 32
-		cellX = shifted / 8
-		lx = shifted % 8
-	}
-
-	cellHash := pixelHash(uint32(cellX), uint32(cellY), 71) & 0xFF
-	pxHash := pixelHash(uint32(px), uint32(py), 89) & 0xFF
-
-	// Dark stone crevices along slab edges.
-	if lx == 0 || ly == 0 {
-		return color.RGBA{R: 72, G: 76, B: 82, A: 255}
-	}
-	// Mossy highland patches on top edges of select stones.
-	if cellHash > 170 && ly <= 2 && pxHash > 55 {
-		if ly == 1 {
-			return color.RGBA{R: 104, G: 164, B: 78, A: 255}
-		}
-		return color.RGBA{R: 80, G: 136, B: 64, A: 255}
-	}
-	// Highlight bevel along top-left stone face.
-	if lx == 1 || ly == 1 {
-		return color.RGBA{R: 148, G: 152, B: 154, A: 255}
-	}
-	// Subtle rock grain.
-	if pxHash < 36 {
-		return color.RGBA{R: 98, G: 102, B: 106, A: 255}
-	}
-	if cellHash < 85 {
-		return color.RGBA{R: 108, G: 112, B: 116, A: 255}
-	}
-	return color.RGBA{R: 124, G: 128, B: 124, A: 255}
 }
 
 // populateArchipelago fills m with a procedural 64x64 island archipelago using
@@ -859,7 +710,7 @@ func populateArchipelago(m *katsu2d.DualGridMap) {
 	m.MarkAllDirty()
 }
 
-// Game owns the engine, procedural dual-grid tileset, overlay HUD layer, and scene systems.
+// Game owns the engine, dual-grid tileset, overlay HUD layer, and scene systems.
 type Game struct {
 	engine   *katsu2d.Engine
 	tileset  *katsu2d.DualGridTileset
@@ -868,8 +719,8 @@ type Game struct {
 	demoSys  *EditorDemoSystem
 }
 
-// NewGame initializes the window, HUD overlay, procedural tileset, archipelago map,
-// and interactive map editor scene.
+// NewGame initializes the window, shared asset vault, HUD overlay, dual-grid tileset,
+// archipelago map, and interactive map editor scene.
 func NewGame() *Game {
 	g := &Game{}
 
@@ -879,6 +730,10 @@ func NewGame() *Game {
 		katsu2d.WithWindowResizeMode(ebiten.WindowResizingModeEnabled),
 		katsu2d.WithClearColor(color.RGBA{R: 12, G: 20, B: 34, A: 255}),
 	)
+
+	if err := g.engine.InitAssetReader(AssetPackPath, []byte(AssetPackKey)); err != nil {
+		log.Fatal(err)
+	}
 
 	hudWorld := g.engine.World()
 	hud := buildEditorHUD(hudWorld)
@@ -891,7 +746,7 @@ func NewGame() *Game {
 	g.engine.AddOverlaySystem(g.hudLayer)
 
 	var staging []*ebiten.Image
-	g.tileset, staging = buildProceduralTileset()
+	g.tileset, staging = buildTileset(g.engine.TextureManager())
 	g.dgSys = katsu2d.NewDualGridSystem(
 		katsu2d.WithDualGridLoadMargin(1),
 		katsu2d.WithDualGridUnloadMargin(2),
@@ -961,6 +816,7 @@ func (g *Game) Dispose() {
 
 func main() {
 	game := NewGame()
+	defer game.engine.CloseAssetReader()
 	defer game.Dispose()
 
 	if err := game.engine.Run(); err != nil {

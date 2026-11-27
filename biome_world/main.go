@@ -38,6 +38,9 @@ const (
 	MinimapSize = ChunksX * ChunkSize // 128
 	MinimapX    = WindowWidth - 12 - MinimapSize - 6
 	MinimapY    = 18.0
+
+	AssetPackPath = "../assets/assets.pak"
+	AssetPackKey  = "katsu2d-examples-shared-key-2026"
 )
 
 // Biome identifiers for the multi-biome world generator.
@@ -953,15 +956,15 @@ func (s *worldSession) onChunkLoad(w *teishoku.World, chunk *katsu2d.WorldChunk)
 			)
 			s.spawnScratch = append(s.spawnScratch, campEnt)
 
-			fire := katsu2d.FirePreset(assets.SparkTex)
+			fire := katsu2d.FirePreset(assets.EmberTex)
 			fire.EmitRate = 32
 			fire.MaxParticles = 950
 			fire.ParticleLifetime = 0.75
 			fire.InitialParticleSpeedMin = 6
 			fire.InitialParticleSpeedMax = 18
 			fire.ParticleSpawnOffset = katsu2d.V(10, 5)
-			fire.MinScale = 0.30
-			fire.MaxScale = 0.58
+			fire.MinScale = 0.70
+			fire.MaxScale = 1.25
 			fire.Gravity = katsu2d.V(0, -110)
 
 			ft := katsu2d.NewTransformComponent()
@@ -1639,7 +1642,7 @@ func (g *Game) activeSession() *worldSession {
 	return g.emerald
 }
 
-// NewGame initializes the engine, atlas-backed embedded PNG asset pack, overlay HUD, and scenes.
+// NewGame initializes the engine, shared encrypted asset vault, overlay HUD, and scenes.
 func NewGame() *Game {
 	g := &Game{
 		activeWorldScene: EmeraldWorldName,
@@ -1652,6 +1655,10 @@ func NewGame() *Game {
 		katsu2d.WithTextureAtlas(true),
 		katsu2d.WithClearColor(color.RGBA{R: 12, G: 22, B: 38, A: 255}),
 	)
+
+	if err := g.engine.InitAssetReader(AssetPackPath, []byte(AssetPackKey)); err != nil {
+		log.Fatal(err)
+	}
 
 	g.assets = LoadAssetPack(g.engine)
 	g.hud = newOverlayHUD(g.engine)
@@ -1709,6 +1716,7 @@ func (g *Game) Dispose() {
 
 func main() {
 	game := NewGame()
+	defer game.engine.CloseAssetReader()
 	defer game.Dispose()
 
 	if err := game.engine.Run(); err != nil {

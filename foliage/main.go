@@ -3,13 +3,11 @@ package main
 import (
 	"fmt"
 	"image/color"
-	_ "image/png"
 	"log"
 
 	"github.com/edwinsyarief/katsu2d"
 	"github.com/edwinsyarief/teishoku"
 	"github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/ebitenutil"
 )
 
 const (
@@ -221,21 +219,14 @@ type Game struct {
 }
 
 // NewGame initializes the glade backdrop, layered foliage mesh clusters, and built-in HUD.
-func NewGame() *Game {
-	g := &Game{}
-
-	g.engine = katsu2d.NewEngine(
-		katsu2d.WithWindowSize(WindowWidth, WindowHeight),
-		katsu2d.WithWindowTitle("Katsu2D - Swaying Foliage Glade"),
-		katsu2d.WithWindowResizeMode(ebiten.WindowResizingModeEnabled),
-		katsu2d.WithClearColor(color.RGBA{R: 18, G: 28, B: 38, A: 255}),
-	)
+func NewGame(engine *katsu2d.Engine) *Game {
+	g := &Game{engine: engine}
 
 	tm := g.engine.TextureManager()
 	globalWorld := g.engine.World()
 
 	// Twilight sky & hillside meadow backdrop on Engine background layer.
-	bgTex := tm.Add(makeTwilightGladeBackdrop(WindowWidth, WindowHeight))
+	bgTex := tm.LoadFromAssetPacker("backdrops/twilight_glade_bg.png")
 	teishoku.NewBuilder2[katsu2d.TransformComponent, katsu2d.SpriteComponent](globalWorld).NewEntityWith(
 		katsu2d.NewTransformComponent(),
 		katsu2d.NewSpriteComponent(bgTex, WindowWidth, WindowHeight),
@@ -266,11 +257,8 @@ func NewGame() *Game {
 		),
 	)
 
-	foliageImage, _, err := ebitenutil.NewImageFromFile("./grass.png")
-	if err != nil {
-		log.Fatalf("failed to load foliage texture: %v", err)
-	}
-	foliageTexID := tm.Add(foliageImage)
+	foliageTexID := tm.LoadFromAssetPacker("sprites/grass.png")
+	foliageImage := tm.Get(foliageTexID)
 
 	sceneLayer := katsu2d.NewLayerSystem(
 		WindowWidth, WindowHeight,
@@ -382,67 +370,19 @@ func buildHUD(world *teishoku.World, width, height float32) teishoku.Entity {
 	return teishoku.NewBuilder2[katsu2d.TransformComponent, katsu2d.TextComponent](world).NewEntityWith(tt, txt)
 }
 
-func makeTwilightGladeBackdrop(w, h int) *ebiten.Image {
-	img := ebiten.NewImage(w, h)
-
-	// Dusk sky gradient bands (top -> horizon).
-	topCol := color.RGBA{R: 20, G: 30, B: 48, A: 255}
-	midCol := color.RGBA{R: 46, G: 76, B: 96, A: 255}
-	horCol := color.RGBA{R: 136, G: 158, B: 144, A: 255}
-	for y := 0; y < 350; y++ {
-		var col color.RGBA
-		if y < 190 {
-			col = katsu2d.LerpPremultipliedRGBA(topCol, midCol, float64(y)/190.0)
-		} else {
-			col = katsu2d.LerpPremultipliedRGBA(midCol, horCol, float64(y-190)/160.0)
-		}
-		for x := range w {
-			img.Set(x, y, col)
-		}
-	}
-
-	// Warm twilight moon glow.
-	drawCircle(img, 650, 140, 42, color.RGBA{R: 244, G: 234, B: 196, A: 255})
-	drawCircle(img, 650, 140, 32, color.RGBA{R: 255, G: 248, B: 222, A: 255})
-
-	// Rolling distant & foreground hills.
-	drawCircle(img, 180, 480, 260, color.RGBA{R: 44, G: 78, B: 62, A: 255})
-	drawCircle(img, 610, 495, 290, color.RGBA{R: 38, G: 70, B: 56, A: 255})
-	drawRect(img, 0, 350, w, h-350, color.RGBA{R: 42, G: 76, B: 52, A: 255})
-	drawRect(img, 0, 430, w, h-430, color.RGBA{R: 34, G: 64, B: 44, A: 255})
-	drawRect(img, 0, 520, w, h-520, color.RGBA{R: 26, G: 50, B: 36, A: 255})
-
-	return img
-}
-
-func drawRect(dst *ebiten.Image, x, y, w, h int, col color.RGBA) {
-	if w <= 0 || h <= 0 {
-		return
-	}
-	sub := ebiten.NewImage(w, h)
-	sub.Fill(col)
-	var op ebiten.DrawImageOptions
-	op.GeoM.Translate(float64(x), float64(y))
-	dst.DrawImage(sub, &op)
-	sub.Deallocate()
-}
-
-func drawCircle(dst *ebiten.Image, cx, cy, r float64, col color.RGBA) {
-	b := dst.Bounds()
-	r2 := r * r
-	for y := b.Min.Y; y < b.Max.Y; y++ {
-		dy := float64(y) + 0.5 - cy
-		for x := b.Min.X; x < b.Max.X; x++ {
-			dx := float64(x) + 0.5 - cx
-			if dx*dx+dy*dy <= r2 {
-				dst.Set(x, y, col)
-			}
-		}
-	}
-}
-
 func main() {
-	game := NewGame()
+	engine := katsu2d.NewEngine(
+		katsu2d.WithWindowSize(WindowWidth, WindowHeight),
+		katsu2d.WithWindowTitle("Katsu2D - Swaying Foliage Glade"),
+		katsu2d.WithWindowResizeMode(ebiten.WindowResizingModeEnabled),
+		katsu2d.WithClearColor(color.RGBA{R: 18, G: 28, B: 38, A: 255}),
+	)
+	if err := engine.InitAssetReader("../assets/assets.pak", []byte("katsu2d-examples-shared-key-2026")); err != nil {
+		log.Fatal(err)
+	}
+	defer engine.CloseAssetReader()
+
+	game := NewGame(engine)
 	if err := game.engine.Run(); err != nil {
 		log.Fatal(err)
 	}

@@ -153,21 +153,22 @@ type Game struct {
 }
 
 // NewGame initializes the autumn clearing backdrop, Y-sorted trees/shrines/player, torch particles, and HUD.
-func NewGame() *Game {
-	g := &Game{}
-
-	g.engine = katsu2d.NewEngine(
-		katsu2d.WithWindowSize(WindowWidth, WindowHeight),
-		katsu2d.WithWindowTitle("Katsu2D - Y-Ordered Autumn Grove"),
-		katsu2d.WithWindowResizeMode(ebiten.WindowResizingModeEnabled),
-		katsu2d.WithClearColor(color.RGBA{R: 36, G: 44, B: 30, A: 255}),
-	)
+func NewGame(engine *katsu2d.Engine) *Game {
+	g := &Game{engine: engine}
 
 	tm := g.engine.TextureManager()
 	globalWorld := g.engine.World()
 
-	// Autumn woodland clearing ground on Engine background layer.
-	bgTex := tm.Add(makeClearingBackdrop(WindowWidth, WindowHeight))
+	// Autumn woodland clearing ground and bundled sprites loaded from the shared asset vault.
+	bgTex := tm.LoadFromAssetPacker("backdrops/clearing_bg.png")
+	amberTreeTex := tm.LoadFromAssetPacker("sprites/tree_autumn_amber.png")
+	crimsonTreeTex := tm.LoadFromAssetPacker("sprites/tree_autumn_crimson.png")
+	pineTreeTex := tm.LoadFromAssetPacker("sprites/tree_autumn_pine.png")
+	shrineTex := tm.LoadFromAssetPacker("sprites/stone_shrine.png")
+	fenceTex := tm.LoadFromAssetPacker("sprites/fence_post.png")
+	playerTex := tm.LoadFromAssetPacker("sprites/torch_adventurer.png")
+	emberTex := tm.LoadFromAssetPacker("textures/particle_ember.png")
+
 	teishoku.NewBuilder2[katsu2d.TransformComponent, katsu2d.SpriteComponent](globalWorld).NewEntityWith(
 		katsu2d.NewTransformComponent(),
 		katsu2d.NewSpriteComponent(bgTex, WindowWidth, WindowHeight),
@@ -210,14 +211,6 @@ func NewGame() *Game {
 		teishoku.NewBuilder[katsu2d.ShadowLightComponent](world).NewEntityWith(
 			katsu2d.NewShadowLightComponent(0.55, -0.55, 0.36),
 		)
-
-		amberTreeTex := tm.Add(makeAutumnTree(52, 80, color.RGBA{R: 214, G: 118, B: 46, A: 255}, color.RGBA{R: 244, G: 162, B: 64, A: 255}))
-		crimsonTreeTex := tm.Add(makeAutumnTree(52, 80, color.RGBA{R: 178, G: 58, B: 52, A: 255}, color.RGBA{R: 222, G: 88, B: 68, A: 255}))
-		pineTreeTex := tm.Add(makeAutumnTree(48, 76, color.RGBA{R: 48, G: 110, B: 64, A: 255}, color.RGBA{R: 74, G: 148, B: 84, A: 255}))
-		shrineTex := tm.Add(makeStoneShrine(32, 54))
-		fenceTex := tm.Add(makeFencePost(24, 34))
-		playerTex := tm.Add(makeTorchAdventurer(PlayerWidth, PlayerHeight))
-		emberTex := tm.Add(makeSoftEmber(8))
 
 		propBuilder := teishoku.NewBuilder4[
 			katsu2d.TransformComponent,
@@ -343,126 +336,19 @@ func buildHUD(world *teishoku.World, width, height float32) teishoku.Entity {
 	return teishoku.NewBuilder2[katsu2d.TransformComponent, katsu2d.TextComponent](world).NewEntityWith(tt, txt)
 }
 
-func makeClearingBackdrop(w, h int) *ebiten.Image {
-	img := ebiten.NewImage(w, h)
-	img.Fill(color.RGBA{R: 72, G: 96, B: 58, A: 255})
-
-	const tile = 48
-	for y := 0; y < h; y += tile {
-		for x := 0; x < w; x += tile {
-			col := color.RGBA{R: 78, G: 104, B: 62, A: 255}
-			if ((x/tile)+(y/tile))%2 == 1 {
-				col = color.RGBA{R: 70, G: 95, B: 56, A: 255}
-			}
-			drawRect(img, x, y, tile, tile, col)
-		}
-	}
-
-	// Winding woodland stone footpath.
-	drawRect(img, 366, 84, 68, h-108, color.RGBA{R: 144, G: 128, B: 98, A: 255})
-	drawRect(img, 80, 294, w-160, 56, color.RGBA{R: 144, G: 128, B: 98, A: 255})
-	drawCircle(img, 400, 322, 68, color.RGBA{R: 158, G: 142, B: 112, A: 255})
-
-	// Scattered fallen autumn leaves.
-	leaves := [][2]int{
-		{130, 240}, {260, 260}, {510, 245}, {620, 265},
-		{180, 410}, {320, 430}, {490, 420}, {675, 435},
-	}
-	for i, lf := range leaves {
-		col := color.RGBA{R: 214, G: 118, B: 44, A: 255}
-		if i%2 == 1 {
-			col = color.RGBA{R: 192, G: 66, B: 52, A: 255}
-		}
-		drawRect(img, lf[0], lf[1], 6, 4, col)
-		drawRect(img, lf[0]+14, lf[1]+8, 5, 4, color.RGBA{R: 236, G: 174, B: 64, A: 255})
-	}
-	return img
-}
-
-func makeAutumnTree(w, h int, dark, bright color.RGBA) *ebiten.Image {
-	img := ebiten.NewImage(w, h)
-	drawRect(img, w/2-5, h-28, 10, 28, color.RGBA{R: 108, G: 68, B: 40, A: 255})
-	drawRect(img, w/2-2, h-28, 4, 28, color.RGBA{R: 132, G: 84, B: 50, A: 255})
-	drawCircle(img, float64(w)*0.5, 28, 22, dark)
-	drawCircle(img, float64(w)*0.33, 33, 15, dark)
-	drawCircle(img, float64(w)*0.67, 32, 15, dark)
-	drawCircle(img, float64(w)*0.46, 20, 15, bright)
-	return img
-}
-
-func makeStoneShrine(w, h int) *ebiten.Image {
-	img := ebiten.NewImage(w, h)
-	drawRect(img, 2, h-10, w-4, 10, color.RGBA{R: 132, G: 134, B: 138, A: 255})
-	drawRect(img, 7, 16, w-14, h-26, color.RGBA{R: 168, G: 170, B: 174, A: 255})
-	drawRect(img, 10, 22, w-20, 10, color.RGBA{R: 255, G: 196, B: 82, A: 255})
-	drawRect(img, 0, 8, w, 8, color.RGBA{R: 118, G: 122, B: 128, A: 255})
-	drawRect(img, 5, 2, w-10, 6, color.RGBA{R: 146, G: 150, B: 156, A: 255})
-	return img
-}
-
-func makeFencePost(w, h int) *ebiten.Image {
-	img := ebiten.NewImage(w, h)
-	drawRect(img, 0, 12, w, 5, color.RGBA{R: 134, G: 92, B: 54, A: 255})
-	drawRect(img, 0, 22, w, 5, color.RGBA{R: 120, G: 80, B: 46, A: 255})
-	drawRect(img, w/2-4, 4, 8, h-4, color.RGBA{R: 152, G: 106, B: 62, A: 255})
-	drawRect(img, w/2-4, 4, 8, 4, color.RGBA{R: 178, G: 130, B: 82, A: 255})
-	return img
-}
-
-func makeTorchAdventurer(w, h int) *ebiten.Image {
-	img := ebiten.NewImage(w, h)
-	// Boots
-	drawRect(img, 6, h-6, 6, 6, color.RGBA{R: 72, G: 46, B: 30, A: 255})
-	drawRect(img, w-12, h-6, 6, 6, color.RGBA{R: 72, G: 46, B: 30, A: 255})
-	// Cloak & tunic
-	drawRect(img, 5, 14, w-10, 16, color.RGBA{R: 54, G: 126, B: 192, A: 255})
-	drawRect(img, 5, 22, w-10, 3, color.RGBA{R: 228, G: 176, B: 72, A: 255})
-	// Head & warm scarf
-	drawRect(img, 6, 3, w-12, 12, color.RGBA{R: 244, G: 204, B: 168, A: 255})
-	drawRect(img, 5, 1, w-10, 5, color.RGBA{R: 168, G: 68, B: 48, A: 255})
-	drawRect(img, 9, 9, 2, 3, color.RGBA{R: 28, G: 32, B: 42, A: 255})
-	drawRect(img, w-11, 9, 2, 3, color.RGBA{R: 28, G: 32, B: 42, A: 255})
-	// Torch stick on left hand (aligned near emitter origin)
-	drawRect(img, 1, 6, 3, 14, color.RGBA{R: 122, G: 78, B: 42, A: 255})
-	drawRect(img, 0, 3, 5, 5, color.RGBA{R: 255, G: 206, B: 84, A: 255})
-	return img
-}
-
-func makeSoftEmber(size int) *ebiten.Image {
-	img := ebiten.NewImage(size, size)
-	c := float64(size) * 0.5
-	drawCircle(img, c, c, c, color.RGBA{R: 255, G: 255, B: 255, A: 255})
-	return img
-}
-
-func drawRect(dst *ebiten.Image, x, y, w, h int, col color.RGBA) {
-	if w <= 0 || h <= 0 {
-		return
-	}
-	sub := ebiten.NewImage(w, h)
-	sub.Fill(col)
-	var op ebiten.DrawImageOptions
-	op.GeoM.Translate(float64(x), float64(y))
-	dst.DrawImage(sub, &op)
-	sub.Deallocate()
-}
-
-func drawCircle(dst *ebiten.Image, cx, cy, r float64, col color.RGBA) {
-	b := dst.Bounds()
-	r2 := r * r
-	for y := b.Min.Y; y < b.Max.Y; y++ {
-		dy := float64(y) + 0.5 - cy
-		for x := b.Min.X; x < b.Max.X; x++ {
-			dx := float64(x) + 0.5 - cx
-			if dx*dx+dy*dy <= r2 {
-				dst.Set(x, y, col)
-			}
-		}
-	}
-}
-
 func main() {
-	game := NewGame()
+	engine := katsu2d.NewEngine(
+		katsu2d.WithWindowSize(WindowWidth, WindowHeight),
+		katsu2d.WithWindowTitle("Katsu2D - Y-Ordered Autumn Grove"),
+		katsu2d.WithWindowResizeMode(ebiten.WindowResizingModeEnabled),
+		katsu2d.WithClearColor(color.RGBA{R: 36, G: 44, B: 30, A: 255}),
+	)
+	if err := engine.InitAssetReader("../assets/assets.pak", []byte("katsu2d-examples-shared-key-2026")); err != nil {
+		log.Fatal(err)
+	}
+	defer engine.CloseAssetReader()
+
+	game := NewGame(engine)
 	if err := game.engine.Run(); err != nil {
 		log.Fatal(err)
 	}

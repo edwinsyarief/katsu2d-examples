@@ -1,18 +1,11 @@
 package main
 
 import (
-	"bytes"
-	"embed"
 	"image"
-	_ "image/png"
-	"log"
 
 	"github.com/edwinsyarief/katsu2d"
 	"github.com/hajimehoshi/ebiten/v2"
 )
-
-//go:embed assets/*.png
-var embeddedAssets embed.FS
 
 // Tile IDs registered into WorldSystem's tile texture palette (col 0..11 of tileset_32x32.png).
 const (
@@ -33,13 +26,14 @@ const (
 const tilesetTileCount = 12
 
 // AssetPack holds TextureManager IDs, animation frame bounds, prop sub-rects,
-// and decoded terrain tile pixels loaded from embedded PNG spritesheets.
+// and terrain tile textures loaded from the shared encrypted asset vault.
 type AssetPack struct {
 	TilesetTex int
 	PlayerTex  int
 	PropsTex   int
 
 	SparkTex int
+	EmberTex int
 	SmokeTex int
 	RainTex  int
 
@@ -102,20 +96,24 @@ func makeBound(x, y, w, h int) katsu2d.Bound {
 	}
 }
 
-// LoadAssetPack initializes engine's embedded FS, loads the 3 crisp PNG spritesheets
-// into the texture atlas, and populates all animation/prop sub-bounds.
+// LoadAssetPack loads all PNG spritesheets and particle textures from the active
+// asset packer bundle into the texture atlas, and populates all animation/prop sub-bounds.
 func LoadAssetPack(engine *katsu2d.Engine) *AssetPack {
-	engine.InitFS(embeddedAssets)
 	tm := engine.TextureManager()
 
 	pack := &AssetPack{
 		TileTextures: make(map[uint16]*ebiten.Image, tilesetTileCount),
-		TilesetTex:   tm.LoadEmbedded("assets/tileset_32x32.png"),
-		PlayerTex:    tm.LoadEmbedded("assets/player_32x32.png"),
-		PropsTex:     tm.LoadEmbedded("assets/props_32x32.png"),
+		TilesetTex:   tm.LoadFromAssetPacker("sprites/tileset_32x32.png"),
+		PlayerTex:    tm.LoadFromAssetPacker("sprites/player_32x32.png"),
+		PropsTex:     tm.LoadFromAssetPacker("sprites/props_32x32.png"),
+		SparkTex:     tm.LoadFromAssetPacker("textures/particle_spark.png"),
+		EmberTex:     tm.LoadFromAssetPacker("textures/particle_ember.png"),
+		SmokeTex:     tm.LoadFromAssetPacker("textures/particle_smoke.png"),
+		RainTex:      tm.LoadFromAssetPacker("textures/particle_rain.png"),
 	}
 
-	// Slice tile sub-images from the atlas-packed tileset for WorldSystem fallback/inspection.
+	// Slice tile sub-images from the atlas-packed tileset for WorldSystem fallback/inspection
+	// and dual-grid material generation.
 	if tsImg := tm.Get(pack.TilesetTex); tsImg != nil {
 		b := tsImg.Bounds()
 		for col := range tilesetTileCount {
@@ -124,8 +122,7 @@ func LoadAssetPack(engine *katsu2d.Engine) *AssetPack {
 		}
 	}
 
-	// Build DualGridTileset from 32x32 terrain tiles in tileset_32x32.png + built-in corner masks.
-	tilesetImg := decodeEmbeddedPNG("assets/tileset_32x32.png")
+	// Build DualGridTileset from the 32x32 terrain tiles in tileset_32x32.png + built-in corner masks.
 	softMask := katsu2d.NewDualGridMask(TileSize, katsu2d.DualMaskSoft)
 	organicMask := katsu2d.NewDualGridMask(TileSize, katsu2d.DualMaskOrganic)
 	rockyMask := katsu2d.NewDualGridMask(TileSize, katsu2d.DualMaskRocky)
@@ -146,27 +143,10 @@ func LoadAssetPack(engine *katsu2d.Engine) *AssetPack {
 		{name: "Misty Autumn Highlands", col: 10, mask: rockyMask},
 	}
 	for _, spec := range dualSpecs {
-		tileRect := image.Rect(spec.col*TileSize, 0, (spec.col+1)*TileSize, TileSize)
-		tileImg := ebiten.NewImageFromImage(subImage(tilesetImg, tileRect))
+		tileImg := pack.TileTextures[uint16(spec.col+1)]
 		pack.DualTileset.AddMaterialWithMask(spec.name, tileImg, spec.mask)
-		pack.stagingImages = append(pack.stagingImages, tileImg)
 	}
 	pack.DualTileset.BuildAtlas()
-
-	// Slice dedicated small particle textures from props_32x32.png row y=192..224
-	// so ParticleEmitterSystem renders crisp atlas-packed particles.
-	propsImg := decodeEmbeddedPNG("assets/props_32x32.png")
-	addSubTexture := func(rect image.Rectangle) int {
-		sub := ebiten.NewImageFromImage(subImage(propsImg, rect))
-		id := tm.Add(sub)
-		if w, _ := tm.AtlasSize(); w > 0 {
-			pack.stagingImages = append(pack.stagingImages, sub)
-		}
-		return id
-	}
-	pack.SparkTex = addSubTexture(image.Rect(4, 196, 28, 220))
-	pack.SmokeTex = addSubTexture(image.Rect(34, 194, 62, 222))
-	pack.RainTex = addSubTexture(image.Rect(76, 197, 84, 219))
 
 	// Player 4x4 directional walk animation bounds.
 	for col := range 4 {
@@ -199,34 +179,6 @@ func LoadAssetPack(engine *katsu2d.Engine) *AssetPack {
 	pack.CampBannerBound = makeBound(64, 160, 64, 32)
 
 	return pack
-}
-
-func decodeEmbeddedPNG(path string) image.Image {
-	data, err := embeddedAssets.ReadFile(path)
-	if err != nil {
-		log.Fatalf("biome_world: read embedded %q: %v", path, err)
-	}
-	img, _, err := image.Decode(bytes.NewReader(data))
-	if err != nil {
-		log.Fatalf("biome_world: decode embedded %q: %v", path, err)
-	}
-	return img
-}
-
-func subImage(src image.Image, rect image.Rectangle) image.Image {
-	type subImager interface {
-		SubImage(r image.Rectangle) image.Image
-	}
-	if si, ok := src.(subImager); ok {
-		return si.SubImage(rect)
-	}
-	dst := image.NewNRGBA(image.Rect(0, 0, rect.Dx(), rect.Dy()))
-	for y := range rect.Dy() {
-		for x := range rect.Dx() {
-			dst.Set(x, y, src.At(rect.Min.X+x, rect.Min.Y+y))
-		}
-	}
-	return dst
 }
 
 // NewTilePainter returns a GPU-batched WorldSystem TilePainter backed by DualTileset.

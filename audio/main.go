@@ -241,25 +241,18 @@ type Game struct {
 	engine *katsu2d.Engine
 }
 
-// NewGame initializes the AudioManager, loads tracks, builds the studio deck UI, and starts the scene.
-func NewGame() *Game {
-	g := &Game{}
-
-	g.engine = katsu2d.NewEngine(
-		katsu2d.WithWindowSize(WindowWidth, WindowHeight),
-		katsu2d.WithWindowTitle("Katsu2D - Audio Studio Deck"),
-		katsu2d.WithWindowResizeMode(ebiten.WindowResizingModeEnabled),
-		katsu2d.WithClearColor(color.RGBA{R: 15, G: 18, B: 28, A: 255}),
-	)
+// NewGame initializes the AudioManager, loads tracks from the shared asset bundle, builds the studio deck UI, and starts the scene.
+func NewGame(engine *katsu2d.Engine) *Game {
+	g := &Game{engine: engine}
 
 	am := g.engine.AudioManager()
-	trackID, err := am.Load("./piano.ogg")
+	trackID, err := am.LoadFromAssetPacker("audio/piano.ogg")
 	if err != nil {
-		log.Fatalf("failed to load piano.ogg: %v", err)
+		log.Fatalf("failed to load audio/piano.ogg: %v", err)
 	}
-	sfxID, err := am.Load("./wood-step.mp3")
+	sfxID, err := am.LoadFromAssetPacker("audio/wood-step.mp3")
 	if err != nil {
-		log.Fatalf("failed to load wood-step.mp3: %v", err)
+		log.Fatalf("failed to load audio/wood-step.mp3: %v", err)
 	}
 
 	globalWorld := g.engine.World()
@@ -428,7 +421,18 @@ func buildHUD(world *teishoku.World, width, height float32) teishoku.Entity {
 }
 
 func main() {
-	game := NewGame()
+	engine := katsu2d.NewEngine(
+		katsu2d.WithWindowSize(WindowWidth, WindowHeight),
+		katsu2d.WithWindowTitle("Katsu2D - Audio Studio Deck"),
+		katsu2d.WithWindowResizeMode(ebiten.WindowResizingModeEnabled),
+		katsu2d.WithClearColor(color.RGBA{R: 15, G: 18, B: 28, A: 255}),
+	)
+	if err := engine.InitAssetReader("../assets/assets.pak", []byte("katsu2d-examples-shared-key-2026")); err != nil {
+		log.Fatal(err)
+	}
+	defer engine.CloseAssetReader()
+
+	game := NewGame(engine)
 	if err := game.engine.Run(); err != nil {
 		log.Fatal(err)
 	}

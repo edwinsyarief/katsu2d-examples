@@ -328,16 +328,19 @@ type Game struct {
 	engine *katsu2d.Engine
 }
 
-// NewGame initializes the engine, HUD overlay, and camera showcase scene.
-func NewGame() *Game {
-	g := &Game{}
+// NewGame initializes the HUD overlay, bundled textures, and camera showcase scene.
+func NewGame(engine *katsu2d.Engine) *Game {
+	g := &Game{engine: engine}
 
-	g.engine = katsu2d.NewEngine(
-		katsu2d.WithWindowSize(WindowWidth, WindowHeight),
-		katsu2d.WithWindowTitle("Katsu2D - 2D Camera Demo"),
-		katsu2d.WithWindowResizeMode(ebiten.WindowResizingModeEnabled),
-		katsu2d.WithClearColor(color.RGBA{R: 16, G: 20, B: 28, A: 255}),
-	)
+	tm := g.engine.TextureManager()
+	tileATex := tm.LoadFromAssetPacker("textures/camera_tile_a.png")
+	tileBTex := tm.LoadFromAssetPacker("textures/camera_tile_b.png")
+	borderHTex := tm.LoadFromAssetPacker("textures/camera_border_h.png")
+	borderVTex := tm.LoadFromAssetPacker("textures/camera_border_v.png")
+	beaconTex := tm.LoadFromAssetPacker("sprites/camera_beacon.png")
+	pillarTex := tm.LoadFromAssetPacker("sprites/camera_pillar.png")
+	playerTex := tm.LoadFromAssetPacker("sprites/camera_player.png")
+	markerTex := tm.LoadFromAssetPacker("sprites/camera_marker.png")
 
 	// Screen-space HUD on the global engine world using built-in ShapeRenderSystem + TextSystem.
 	hudWorld := g.engine.World()
@@ -360,27 +363,11 @@ func NewGame() *Game {
 	scene.AddSystem(katsu2d.NewSpriteSystem())
 
 	scene.OnEnter = func(e *katsu2d.Engine) {
-		tm := e.TextureManager()
 		world := scene.World()
-
-		tileATex := tm.Add(makeTileImage(TileSize, color.RGBA{R: 34, G: 44, B: 58, A: 255}, color.RGBA{R: 46, G: 60, B: 78, A: 255}))
-		tileBTex := tm.Add(makeTileImage(TileSize, color.RGBA{R: 28, G: 37, B: 50, A: 255}, color.RGBA{R: 40, G: 53, B: 70, A: 255}))
-
-		borderHImg := ebiten.NewImage(WorldWidth, 16)
-		borderHImg.Fill(color.RGBA{R: 224, G: 92, B: 84, A: 255})
-		borderHTex := tm.Add(borderHImg)
-
-		borderVImg := ebiten.NewImage(16, WorldHeight)
-		borderVImg.Fill(color.RGBA{R: 224, G: 92, B: 84, A: 255})
-		borderVTex := tm.Add(borderVImg)
-
-		beaconTex := tm.Add(makeBeaconImage(44))
-		playerTex := tm.Add(makePlayerImage(PlayerSize))
-		markerTex := tm.Add(makeMarkerImage(MarkerSize))
 
 		spriteBuilder := teishoku.NewBuilder2[katsu2d.TransformComponent, katsu2d.SpriteComponent](world)
 
-		// Procedural checkerboard world floor across 1600x1200.
+		// Checkerboard world floor across 1600x1200.
 		cols := WorldWidth / TileSize
 		rows := WorldHeight / TileSize
 		for row := range rows {
@@ -428,7 +415,7 @@ func NewGame() *Game {
 			spriteBuilder.NewEntityWith(t, katsu2d.NewSpriteComponent(beaconTex, 44, 44))
 		}
 
-		// Colored landmarks scattered across the bounded world.
+		// Tinted landmarks scattered across the bounded world.
 		landmarks := []struct {
 			pos katsu2d.Point
 			col color.RGBA
@@ -443,11 +430,12 @@ func NewGame() *Game {
 			{katsu2d.Point{X: 1240, Y: 900}, color.RGBA{R: 244, G: 158, B: 82, A: 255}},
 		}
 		for _, lm := range landmarks {
-			tex := tm.Add(makePillarImage(40, lm.col))
 			t := katsu2d.NewTransformComponent()
 			t.Position = lm.pos
 			t.Z = 2
-			spriteBuilder.NewEntityWith(t, katsu2d.NewSpriteComponent(tex, 40, 40))
+			sp := katsu2d.NewSpriteComponent(pillarTex, 40, 40)
+			sp.Color = lm.col
+			spriteBuilder.NewEntityWith(t, sp)
 		}
 
 		// Movable player entity centered in the world.
@@ -523,92 +511,19 @@ func buildHUD(world *teishoku.World, width, height float32) teishoku.Entity {
 	return teishoku.NewBuilder2[katsu2d.TransformComponent, katsu2d.TextComponent](world).NewEntityWith(tt, txt)
 }
 
-func makeTileImage(size int, fill, border color.RGBA) *ebiten.Image {
-	img := ebiten.NewImage(size, size)
-	img.Fill(border)
-	inner := ebiten.NewImage(size-2, size-2)
-	inner.Fill(fill)
-	var op ebiten.DrawImageOptions
-	op.GeoM.Translate(1, 1)
-	img.DrawImage(inner, &op)
-	inner.Deallocate()
-	return img
-}
-
-func makePillarImage(size int, col color.RGBA) *ebiten.Image {
-	img := ebiten.NewImage(size, size)
-	img.Fill(color.RGBA{R: 18, G: 22, B: 30, A: 255})
-
-	body := ebiten.NewImage(size-6, size-6)
-	body.Fill(col)
-	var op ebiten.DrawImageOptions
-	op.GeoM.Translate(3, 3)
-	img.DrawImage(body, &op)
-	body.Deallocate()
-
-	core := ebiten.NewImage(size/3, size/3)
-	core.Fill(color.RGBA{R: 245, G: 248, B: 255, A: 220})
-	op.GeoM.Reset()
-	op.GeoM.Translate(float64(size-size/3)/2, float64(size-size/3)/2)
-	img.DrawImage(core, &op)
-	core.Deallocate()
-	return img
-}
-
-func makeBeaconImage(size int) *ebiten.Image {
-	img := ebiten.NewImage(size, size)
-	img.Fill(color.RGBA{R: 255, G: 210, B: 70, A: 255})
-	inner := ebiten.NewImage(size-12, size-12)
-	inner.Fill(color.RGBA{R: 220, G: 70, B: 60, A: 255})
-	var op ebiten.DrawImageOptions
-	op.GeoM.Translate(6, 6)
-	img.DrawImage(inner, &op)
-	inner.Deallocate()
-	return img
-}
-
-func makePlayerImage(size int) *ebiten.Image {
-	img := ebiten.NewImage(size, size)
-	img.Fill(color.White)
-
-	body := ebiten.NewImage(size-4, size-4)
-	body.Fill(color.RGBA{R: 56, G: 204, B: 242, A: 255})
-	var op ebiten.DrawImageOptions
-	op.GeoM.Translate(2, 2)
-	img.DrawImage(body, &op)
-	body.Deallocate()
-
-	core := ebiten.NewImage(8, 8)
-	core.Fill(color.RGBA{R: 255, G: 230, B: 100, A: 255})
-	op.GeoM.Reset()
-	op.GeoM.Translate(float64(size-8)/2, float64(size-8)/2)
-	img.DrawImage(core, &op)
-	core.Deallocate()
-	return img
-}
-
-func makeMarkerImage(size int) *ebiten.Image {
-	img := ebiten.NewImage(size, size)
-	c := float64(size) * 0.5
-	for y := range size {
-		for x := range size {
-			dx := math.Abs(float64(x)+0.5-c)
-			dy := math.Abs(float64(y)+0.5-c)
-			manhattan := dx + dy
-			if manhattan <= c && manhattan >= c-3.2 {
-				img.Set(x, y, color.RGBA{R: 255, G: 84, B: 214, A: 255})
-			} else if dx < 1.5 || dy < 1.5 {
-				if manhattan < c-3.2 {
-					img.Set(x, y, color.RGBA{R: 255, G: 240, B: 120, A: 255})
-				}
-			}
-		}
-	}
-	return img
-}
-
 func main() {
-	game := NewGame()
+	engine := katsu2d.NewEngine(
+		katsu2d.WithWindowSize(WindowWidth, WindowHeight),
+		katsu2d.WithWindowTitle("Katsu2D - 2D Camera Demo"),
+		katsu2d.WithWindowResizeMode(ebiten.WindowResizingModeEnabled),
+		katsu2d.WithClearColor(color.RGBA{R: 16, G: 20, B: 28, A: 255}),
+	)
+	if err := engine.InitAssetReader("../assets/assets.pak", []byte("katsu2d-examples-shared-key-2026")); err != nil {
+		log.Fatal(err)
+	}
+	defer engine.CloseAssetReader()
+
+	game := NewGame(engine)
 	if err := game.engine.Run(); err != nil {
 		log.Fatal(err)
 	}

@@ -210,21 +210,14 @@ type Game struct {
 }
 
 // NewGame initializes the studio arena background, player, collectible orbs, and built-in HUD.
-func NewGame() *Game {
-	g := &Game{}
-
-	g.engine = katsu2d.NewEngine(
-		katsu2d.WithWindowSize(WindowWidth, WindowHeight),
-		katsu2d.WithWindowTitle("Katsu2D - Basic Movement & ECS"),
-		katsu2d.WithWindowResizeMode(ebiten.WindowResizingModeEnabled),
-		katsu2d.WithClearColor(color.RGBA{R: 16, G: 20, B: 30, A: 255}),
-	)
+func NewGame(engine *katsu2d.Engine) *Game {
+	g := &Game{engine: engine}
 
 	tm := g.engine.TextureManager()
 	globalWorld := g.engine.World()
 
 	// Studio arena backdrop rendered on Engine background layer via SpriteSystem.
-	bgTex := tm.Add(makeArenaBackdrop(WindowWidth, WindowHeight))
+	bgTex := tm.LoadFromAssetPacker("backdrops/arena_bg.png")
 	teishoku.NewBuilder2[katsu2d.TransformComponent, katsu2d.SpriteComponent](globalWorld).NewEntityWith(
 		katsu2d.NewTransformComponent(),
 		katsu2d.NewSpriteComponent(bgTex, WindowWidth, WindowHeight),
@@ -247,8 +240,8 @@ func NewGame() *Game {
 		),
 	)
 
-	playerTex := tm.Add(makeBotSprite(PlayerSize))
-	orbTex := tm.Add(makeEnergyOrbSprite(OrbSize))
+	playerTex := tm.LoadFromAssetPacker("sprites/basic_bot.png")
+	orbTex := tm.LoadFromAssetPacker("sprites/basic_orb.png")
 
 	scene := katsu2d.NewScene()
 	scene.AddSystem(katsu2d.NewInputSystem())
@@ -311,108 +304,19 @@ func buildHUD(world *teishoku.World, width, height float32) teishoku.Entity {
 	return teishoku.NewBuilder2[katsu2d.TransformComponent, katsu2d.TextComponent](world).NewEntityWith(tt, txt)
 }
 
-func makeArenaBackdrop(w, h int) *ebiten.Image {
-	img := ebiten.NewImage(w, h)
-	img.Fill(color.RGBA{R: 18, G: 23, B: 34, A: 255})
-
-	// Outer glow border of the arena.
-	ax := int(ArenaMinX)
-	ay := int(ArenaMinY)
-	aw := int(ArenaMaxX - ArenaMinX)
-	ah := int(ArenaMaxY - ArenaMinY)
-
-	drawRect(img, ax-3, ay-3, aw+6, ah+6, color.RGBA{R: 56, G: 118, B: 168, A: 255})
-	drawRect(img, ax, ay, aw, ah, color.RGBA{R: 28, G: 36, B: 52, A: 255})
-
-	const tile = 44
-	for y := ay; y < ay+ah; y += tile {
-		for x := ax; x < ax+aw; x += tile {
-			tw := min(tile-2, ax+aw-x-1)
-			th := min(tile-2, ay+ah-y-1)
-			if tw <= 0 || th <= 0 {
-				continue
-			}
-			col := color.RGBA{R: 34, G: 44, B: 62, A: 255}
-			if (((x - ax) / tile) + ((y - ay) / tile))%2 == 1 {
-				col = color.RGBA{R: 30, G: 39, B: 56, A: 255}
-			}
-			drawRect(img, x+1, y+1, tw, th, col)
-		}
-	}
-
-	// Center arena ring emblem.
-	drawRing(img, float64(ax+aw/2), float64(ay+ah/2), 68, 3, color.RGBA{R: 52, G: 84, B: 118, A: 255})
-	drawCircle(img, float64(ax+aw/2), float64(ay+ah/2), 6, color.RGBA{R: 68, G: 132, B: 184, A: 255})
-
-	return img
-}
-
-func makeBotSprite(size int) *ebiten.Image {
-	img := ebiten.NewImage(size, size)
-	drawRect(img, 2, 2, size-4, size-4, color.RGBA{R: 235, G: 245, B: 255, A: 255})
-	drawRect(img, 4, 4, size-8, size-8, color.RGBA{R: 52, G: 184, B: 236, A: 255})
-	// Visor & glowing eyes.
-	drawRect(img, 7, 9, size-14, 9, color.RGBA{R: 18, G: 28, B: 44, A: 255})
-	drawRect(img, 10, 12, 4, 4, color.RGBA{R: 255, G: 226, B: 96, A: 255})
-	drawRect(img, size-14, 12, 4, 4, color.RGBA{R: 255, G: 226, B: 96, A: 255})
-	// Accent trim.
-	drawRect(img, 8, size-9, size-16, 3, color.RGBA{R: 255, G: 132, B: 88, A: 255})
-	return img
-}
-
-func makeEnergyOrbSprite(size int) *ebiten.Image {
-	img := ebiten.NewImage(size, size)
-	c := float64(size) * 0.5
-	drawCircle(img, c, c, c-0.5, color.RGBA{R: 255, G: 176, B: 56, A: 255})
-	drawCircle(img, c, c, c-3.2, color.RGBA{R: 255, G: 224, B: 108, A: 255})
-	drawCircle(img, c-2, c-2, 2.5, color.RGBA{R: 255, G: 255, B: 240, A: 255})
-	return img
-}
-
-func drawRect(dst *ebiten.Image, x, y, w, h int, col color.RGBA) {
-	if w <= 0 || h <= 0 {
-		return
-	}
-	sub := ebiten.NewImage(w, h)
-	sub.Fill(col)
-	var op ebiten.DrawImageOptions
-	op.GeoM.Translate(float64(x), float64(y))
-	dst.DrawImage(sub, &op)
-	sub.Deallocate()
-}
-
-func drawCircle(dst *ebiten.Image, cx, cy, r float64, col color.RGBA) {
-	b := dst.Bounds()
-	r2 := r * r
-	for y := b.Min.Y; y < b.Max.Y; y++ {
-		dy := float64(y) + 0.5 - cy
-		for x := b.Min.X; x < b.Max.X; x++ {
-			dx := float64(x) + 0.5 - cx
-			if dx*dx+dy*dy <= r2 {
-				dst.Set(x, y, col)
-			}
-		}
-	}
-}
-
-func drawRing(dst *ebiten.Image, cx, cy, r, thickness float64, col color.RGBA) {
-	b := dst.Bounds()
-	rOut := (r + thickness*0.5) * (r + thickness*0.5)
-	rIn := (r - thickness*0.5) * (r - thickness*0.5)
-	for y := b.Min.Y; y < b.Max.Y; y++ {
-		dy := float64(y) + 0.5 - cy
-		for x := b.Min.X; x < b.Max.X; x++ {
-			dx := float64(x) + 0.5 - cx
-			d2 := dx*dx + dy*dy
-			if d2 <= rOut && d2 >= rIn {
-				dst.Set(x, y, col)
-			}
-		}
-	}
-}
-
 func main() {
-	game := NewGame()
+	engine := katsu2d.NewEngine(
+		katsu2d.WithWindowSize(WindowWidth, WindowHeight),
+		katsu2d.WithWindowTitle("Katsu2D - Basic Movement & ECS"),
+		katsu2d.WithWindowResizeMode(ebiten.WindowResizingModeEnabled),
+		katsu2d.WithClearColor(color.RGBA{R: 16, G: 20, B: 30, A: 255}),
+	)
+	if err := engine.InitAssetReader("../assets/assets.pak", []byte("katsu2d-examples-shared-key-2026")); err != nil {
+		log.Fatal(err)
+	}
+	defer engine.CloseAssetReader()
+
+	game := NewGame(engine)
 	if err := game.engine.Run(); err != nil {
 		log.Fatal(err)
 	}

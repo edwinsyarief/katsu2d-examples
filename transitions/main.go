@@ -425,22 +425,82 @@ func (s *SceneMotionSystem) Update(w *teishoku.World, dt float64) {
 	})
 }
 
+// sceneBackdropSystem renders a scene's bundled backdrop PNG (and optional
+// perspective floor overlay) behind shapes, foreground sprites, and text.
+type sceneBackdropSystem struct {
+	backdropTexID int
+	floorTexID    int
+	floorY        float64
+	floorH        float64
+	tmHandle      teishoku.ResourceHandle[katsu2d.TextureManager]
+	initialized   bool
+}
+
+func newSceneBackdropSystem(backdropTexID, floorTexID int, floorY, floorH float64) *sceneBackdropSystem {
+	return &sceneBackdropSystem{
+		backdropTexID: backdropTexID,
+		floorTexID:    floorTexID,
+		floorY:        floorY,
+		floorH:        floorH,
+	}
+}
+
+func (s *sceneBackdropSystem) Initialize(w *teishoku.World) {
+	if s.initialized || w == nil {
+		return
+	}
+	s.tmHandle = teishoku.UseResource[katsu2d.TextureManager](w.Resources())
+	s.initialized = true
+}
+
+func (s *sceneBackdropSystem) Draw(w *teishoku.World, rdr *katsu2d.BatchRenderer) {
+	if !s.initialized {
+		s.Initialize(w)
+	}
+	tm := s.tmHandle.Get()
+	if tm == nil {
+		return
+	}
+	white := color.RGBA{R: 255, G: 255, B: 255, A: 255}
+	if bg := tm.Get(s.backdropTexID); bg != nil {
+		rdr.AddQuad(
+			katsu2d.ZeroVector,
+			katsu2d.ZeroVector,
+			katsu2d.ZeroVector,
+			katsu2d.V(1, 1),
+			0,
+			bg,
+			white,
+			0, 0, WindowWidth, WindowHeight,
+			WindowWidth, WindowHeight,
+		)
+	}
+	if s.floorTexID > 0 {
+		if fl := tm.Get(s.floorTexID); fl != nil {
+			rdr.AddQuad(
+				katsu2d.V(0, s.floorY),
+				katsu2d.ZeroVector,
+				katsu2d.ZeroVector,
+				katsu2d.V(1, 1),
+				0,
+				fl,
+				white,
+				0, 0, WindowWidth, float32(s.floorH),
+				WindowWidth, s.floorH,
+			)
+		}
+	}
+}
+
 // Game holds the engine instance and layered resources for the transitions example.
 type Game struct {
 	engine *katsu2d.Engine
 	layers []*katsu2d.LayerSystem
 }
 
-// NewGame initializes the window, HUD overlay, shared transition state, and 3 animated scenes.
-func NewGame() *Game {
-	g := &Game{}
-
-	g.engine = katsu2d.NewEngine(
-		katsu2d.WithWindowSize(WindowWidth, WindowHeight),
-		katsu2d.WithWindowTitle("Katsu2D - Built-in Scene Transitions"),
-		katsu2d.WithWindowResizeMode(ebiten.WindowResizingModeEnabled),
-		katsu2d.WithClearColor(color.RGBA{R: 12, G: 14, B: 20, A: 255}),
-	)
+// NewGame initializes the HUD overlay, shared transition state, and 3 animated scenes.
+func NewGame(engine *katsu2d.Engine) *Game {
+	g := &Game{engine: engine}
 
 	state := newTransitionDemoState(g.engine)
 
@@ -457,9 +517,15 @@ func NewGame() *Game {
 	g.engine.AddUpdateSystem(NewHUDUpdateSystem(state, hudTextEnt))
 	g.engine.AddOverlaySystem(hudLayer)
 
-	courtyardScene, courtyardLayer := buildCourtyardScene(state)
-	shrineScene, shrineLayer := buildShrineScene(state)
-	arcadeScene, arcadeLayer := buildArcadeScene(state)
+	tm := g.engine.TextureManager()
+	courtyardBgTex := tm.LoadFromAssetPacker("backdrops/transitions_courtyard.png")
+	shrineBgTex := tm.LoadFromAssetPacker("backdrops/transitions_shrine.png")
+	neonBgTex := tm.LoadFromAssetPacker("backdrops/transitions_neon.png")
+	synthGridTex := tm.LoadFromAssetPacker("textures/synth_grid.png")
+
+	courtyardScene, courtyardLayer := buildCourtyardScene(state, courtyardBgTex)
+	shrineScene, shrineLayer := buildShrineScene(state, shrineBgTex)
+	arcadeScene, arcadeLayer := buildArcadeScene(state, neonBgTex, synthGridTex)
 	g.layers = append(g.layers, courtyardLayer, shrineLayer, arcadeLayer)
 
 	g.engine.AddScene("courtyard", courtyardScene)
@@ -481,10 +547,11 @@ func (g *Game) dispose() {
 	}
 }
 
-func newSceneBase(state *transitionDemoState) (*katsu2d.Scene, *katsu2d.LayerSystem) {
+func newSceneBase(state *transitionDemoState, backdropTexID, floorTexID int, floorY, floorH float64) (*katsu2d.Scene, *katsu2d.LayerSystem) {
 	scene := katsu2d.NewScene()
 	layer := katsu2d.NewLayerSystem(
 		WindowWidth, WindowHeight,
+		katsu2d.AddSystem(newSceneBackdropSystem(backdropTexID, floorTexID, floorY, floorH)),
 		katsu2d.AddSystem(katsu2d.NewShapeRenderSystem()),
 		katsu2d.AddSystem(katsu2d.NewSpriteSystem()),
 		katsu2d.AddSystem(katsu2d.NewTextSystem()),
@@ -496,8 +563,8 @@ func newSceneBase(state *transitionDemoState) (*katsu2d.Scene, *katsu2d.LayerSys
 	return scene, layer
 }
 
-func buildCourtyardScene(state *transitionDemoState) (*katsu2d.Scene, *katsu2d.LayerSystem) {
-	scene, layer := newSceneBase(state)
+func buildCourtyardScene(state *transitionDemoState, backdropTexID int) (*katsu2d.Scene, *katsu2d.LayerSystem) {
+	scene, layer := newSceneBase(state, backdropTexID, 0, 0, 0)
 	built := false
 
 	scene.OnEnter = func(e *katsu2d.Engine) {
@@ -517,16 +584,6 @@ func buildCourtyardScene(state *transitionDemoState) (*katsu2d.Scene, *katsu2d.L
 		motionShapeBuilder := teishoku.NewBuilder3[katsu2d.TransformComponent, katsu2d.ShapeComponent, sceneMotionComponent](w)
 		spriteMotionBuilder := teishoku.NewBuilder3[katsu2d.TransformComponent, katsu2d.SpriteComponent, sceneMotionComponent](w)
 
-		// Warm golden sky gradient.
-		sky := katsu2d.NewRectangleShape(WindowWidth, 370, color.RGBA{R: 72, G: 132, B: 196, A: 255})
-		sky.SetColor(
-			color.RGBA{R: 56, G: 112, B: 178, A: 255},
-			color.RGBA{R: 88, G: 148, B: 204, A: 255},
-			color.RGBA{R: 248, G: 188, B: 108, A: 255},
-			color.RGBA{R: 252, G: 210, B: 132, A: 255},
-		)
-		spawnStaticShape(shapeBuilder, 0, 0, sky)
-
 		// Pulsing sun halo and core.
 		sunHalo := katsu2d.NewCircleShape(82, color.RGBA{R: 255, G: 224, B: 130, A: 68})
 		spawnMotionShape(motionShapeBuilder, 190, 200, 82, 82, sunHalo, motionSpec{
@@ -540,44 +597,6 @@ func buildCourtyardScene(state *transitionDemoState) (*katsu2d.Scene, *katsu2d.L
 			color.RGBA{R: 255, G: 222, B: 138, A: 255},
 		)
 		spawnStaticShapeCentered(shapeBuilder, 190, 200, 48, 48, sunCore)
-
-		// Rolling sunlit hills.
-		hillBack := katsu2d.NewTriangleShape(460, 180, color.RGBA{R: 132, G: 156, B: 106, A: 255})
-		hillBack.SetColor(
-			color.RGBA{R: 158, G: 178, B: 116, A: 255},
-			color.RGBA{R: 112, G: 136, B: 94, A: 255},
-			color.RGBA{R: 124, G: 146, B: 98, A: 255},
-		)
-		spawnStaticShape(shapeBuilder, -40, 215, hillBack)
-
-		hillRight := katsu2d.NewTriangleShape(440, 165, color.RGBA{R: 118, G: 144, B: 94, A: 255})
-		spawnStaticShape(shapeBuilder, 420, 230, hillRight)
-
-		// Sandstone courtyard floor and perspective paving bands.
-		floor := katsu2d.NewRectangleShape(WindowWidth, 235, color.RGBA{R: 226, G: 184, B: 128, A: 255})
-		floor.SetColor(
-			color.RGBA{R: 236, G: 198, B: 142, A: 255},
-			color.RGBA{R: 228, G: 186, B: 128, A: 255},
-			color.RGBA{R: 176, G: 122, B: 76, A: 255},
-			color.RGBA{R: 192, G: 138, B: 88, A: 255},
-		)
-		spawnStaticShape(shapeBuilder, 0, 365, floor)
-
-		// Courtyard wall & sunlit archways.
-		wall := katsu2d.NewRectangleShape(WindowWidth, 34, color.RGBA{R: 214, G: 174, B: 122, A: 255})
-		wall.SetStroke(1.5, color.RGBA{R: 162, G: 116, B: 74, A: 255})
-		spawnStaticShape(shapeBuilder, 0, 344, wall)
-
-		for i := range 8 {
-			x := float64(40 + i*98)
-			paving := katsu2d.NewRectangleShape(64, 16, color.RGBA{R: 244, G: 212, B: 162, A: 110})
-			paving.SetCornerRadius(4, 4, 4, 4)
-			spawnStaticShape(shapeBuilder, x, 432+float64(i%2)*42, paving)
-
-			post := katsu2d.NewRectangleShape(22, 46, color.RGBA{R: 232, G: 192, B: 140, A: 255})
-			post.SetCornerRadius(3, 3, 2, 2)
-			spawnStaticShape(shapeBuilder, x+18, 314, post)
-		}
 
 		// Windmill tower and roof on the right-center focal point.
 		tower := katsu2d.NewRectangleShape(92, 168, color.RGBA{R: 242, G: 226, B: 198, A: 255})
@@ -622,8 +641,8 @@ func buildCourtyardScene(state *transitionDemoState) (*katsu2d.Scene, *katsu2d.L
 			baseX: 320, baseY: 382, ampY: 7, speed: 2.1, rotSpeed: 0.9,
 		})
 
-		// Animated procedural windmill blades sprite.
-		bladesTex := tm.Add(makeWindmillBladesImage(190))
+		// Animated windmill blades sprite.
+		bladesTex := tm.LoadFromAssetPacker("sprites/windmill_blades.png")
 		bt := katsu2d.NewTransformComponent()
 		bt.Position = katsu2d.Point{X: 580, Y: 258}
 		bt.Offset = katsu2d.Point{X: 95, Y: 95}
@@ -635,7 +654,7 @@ func buildCourtyardScene(state *transitionDemoState) (*katsu2d.Scene, *katsu2d.L
 		)
 
 		// Floating golden sun motes.
-		moteTex := tm.Add(makeSoftOrbImage(22, color.RGBA{R: 255, G: 238, B: 150, A: 255}))
+		moteTex := tm.LoadFromAssetPacker("sprites/sun_mote.png")
 		rng := katsu2d.RandomWithSeed(101, 202)
 		for i := range 18 {
 			x := rng.FloatRange(40, WindowWidth-40)
@@ -669,8 +688,8 @@ func buildCourtyardScene(state *transitionDemoState) (*katsu2d.Scene, *katsu2d.L
 	return scene, layer
 }
 
-func buildShrineScene(state *transitionDemoState) (*katsu2d.Scene, *katsu2d.LayerSystem) {
-	scene, layer := newSceneBase(state)
+func buildShrineScene(state *transitionDemoState, backdropTexID int) (*katsu2d.Scene, *katsu2d.LayerSystem) {
+	scene, layer := newSceneBase(state, backdropTexID, 0, 0, 0)
 	built := false
 
 	scene.OnEnter = func(e *katsu2d.Engine) {
@@ -690,16 +709,6 @@ func buildShrineScene(state *transitionDemoState) (*katsu2d.Scene, *katsu2d.Laye
 		motionShapeBuilder := teishoku.NewBuilder3[katsu2d.TransformComponent, katsu2d.ShapeComponent, sceneMotionComponent](w)
 		spriteMotionBuilder := teishoku.NewBuilder3[katsu2d.TransformComponent, katsu2d.SpriteComponent, sceneMotionComponent](w)
 
-		// Deep indigo dusk gradient sky.
-		sky := katsu2d.NewRectangleShape(WindowWidth, 395, color.RGBA{R: 14, G: 18, B: 46, A: 255})
-		sky.SetColor(
-			color.RGBA{R: 11, G: 14, B: 38, A: 255},
-			color.RGBA{R: 20, G: 20, B: 56, A: 255},
-			color.RGBA{R: 116, G: 52, B: 96, A: 255},
-			color.RGBA{R: 72, G: 40, B: 90, A: 255},
-		)
-		spawnStaticShape(shapeBuilder, 0, 0, sky)
-
 		// Glowing full moon + pulsing halo.
 		moonHalo := katsu2d.NewCircleShape(88, color.RGBA{R: 245, G: 224, B: 168, A: 48})
 		spawnMotionShape(motionShapeBuilder, 595, 205, 88, 88, moonHalo, motionSpec{
@@ -714,22 +723,6 @@ func buildShrineScene(state *transitionDemoState) (*katsu2d.Scene, *katsu2d.Laye
 		)
 		spawnStaticShapeCentered(shapeBuilder, 595, 205, 50, 50, moon)
 
-		// Distant twilight mountain silhouettes.
-		mtnLeft := katsu2d.NewTriangleShape(420, 175, color.RGBA{R: 26, G: 20, B: 52, A: 255})
-		spawnStaticShape(shapeBuilder, -30, 225, mtnLeft)
-		mtnRight := katsu2d.NewTriangleShape(480, 155, color.RGBA{R: 32, G: 24, B: 62, A: 255})
-		spawnStaticShape(shapeBuilder, 360, 245, mtnRight)
-
-		// Tranquil shrine pond & reflection gradient.
-		pond := katsu2d.NewRectangleShape(WindowWidth, 210, color.RGBA{R: 20, G: 18, B: 48, A: 255})
-		pond.SetColor(
-			color.RGBA{R: 48, G: 28, B: 68, A: 255},
-			color.RGBA{R: 62, G: 32, B: 74, A: 255},
-			color.RGBA{R: 12, G: 14, B: 34, A: 255},
-			color.RGBA{R: 14, G: 16, B: 38, A: 255},
-		)
-		spawnStaticShape(shapeBuilder, 0, 390, pond)
-
 		// Shimmering moon reflection bars on water.
 		for i := range 5 {
 			wBar := float32(72 - i*10)
@@ -741,12 +734,6 @@ func buildShrineScene(state *transitionDemoState) (*katsu2d.Scene, *katsu2d.Laye
 				baseX: bx, baseY: by, ampX: 6.0 + float64(i)*1.5, speed: 1.8, phase: float64(i) * 0.9,
 			})
 		}
-
-		// Stone shrine terrace.
-		terrace := katsu2d.NewRectangleShape(320, 26, color.RGBA{R: 54, G: 52, B: 76, A: 255})
-		terrace.SetCornerRadius(4, 4, 2, 2)
-		terrace.SetStroke(1.5, color.RGBA{R: 92, G: 88, B: 120, A: 255})
-		spawnStaticShape(shapeBuilder, 190, 412, terrace)
 
 		// Crimson Torii-inspired pillars and crossbeams.
 		baseL := katsu2d.NewRectangleShape(36, 28, color.RGBA{R: 32, G: 32, B: 48, A: 255})
@@ -797,9 +784,9 @@ func buildShrineScene(state *transitionDemoState) (*katsu2d.Scene, *katsu2d.Laye
 			})
 		}
 
-		// Drifting golden firefly orbs.
-		fireflyTex := tm.Add(makeSoftOrbImage(24, color.RGBA{R: 255, G: 224, B: 96, A: 255}))
-		starTex := tm.Add(makeSoftOrbImage(12, color.RGBA{R: 220, G: 230, B: 255, A: 220}))
+		// Drifting golden firefly orbs and twilight stars.
+		fireflyTex := tm.LoadFromAssetPacker("sprites/firefly_orb.png")
+		starTex := tm.LoadFromAssetPacker("sprites/star_mote.png")
 		rng := katsu2d.RandomWithSeed(303, 404)
 
 		for i := range 16 {
@@ -851,8 +838,8 @@ func buildShrineScene(state *transitionDemoState) (*katsu2d.Scene, *katsu2d.Laye
 	return scene, layer
 }
 
-func buildArcadeScene(state *transitionDemoState) (*katsu2d.Scene, *katsu2d.LayerSystem) {
-	scene, layer := newSceneBase(state)
+func buildArcadeScene(state *transitionDemoState, backdropTexID, synthGridTexID int) (*katsu2d.Scene, *katsu2d.LayerSystem) {
+	scene, layer := newSceneBase(state, backdropTexID, synthGridTexID, 350, 250)
 	built := false
 
 	scene.OnEnter = func(e *katsu2d.Engine) {
@@ -870,40 +857,7 @@ func buildArcadeScene(state *transitionDemoState) (*katsu2d.Scene, *katsu2d.Laye
 
 		shapeBuilder := teishoku.NewBuilder2[katsu2d.TransformComponent, katsu2d.ShapeComponent](w)
 		motionShapeBuilder := teishoku.NewBuilder3[katsu2d.TransformComponent, katsu2d.ShapeComponent, sceneMotionComponent](w)
-		spriteBuilder := teishoku.NewBuilder2[katsu2d.TransformComponent, katsu2d.SpriteComponent](w)
 		spriteMotionBuilder := teishoku.NewBuilder3[katsu2d.TransformComponent, katsu2d.SpriteComponent, sceneMotionComponent](w)
-
-		// Midnight synthwave sky gradient.
-		sky := katsu2d.NewRectangleShape(WindowWidth, 355, color.RGBA{R: 9, G: 6, B: 22, A: 255})
-		sky.SetColor(
-			color.RGBA{R: 8, G: 6, B: 22, A: 255},
-			color.RGBA{R: 12, G: 8, B: 30, A: 255},
-			color.RGBA{R: 54, G: 14, B: 76, A: 255},
-			color.RGBA{R: 38, G: 10, B: 62, A: 255},
-		)
-		spawnStaticShape(shapeBuilder, 0, 0, sky)
-
-		// Retro synthwave sun with scanlines.
-		sun := katsu2d.NewCircleShape(92, color.RGBA{R: 255, G: 82, B: 158, A: 255})
-		sun.SetColor(
-			color.RGBA{R: 255, G: 224, B: 98, A: 255},
-			color.RGBA{R: 255, G: 178, B: 82, A: 255},
-			color.RGBA{R: 236, G: 44, B: 148, A: 255},
-			color.RGBA{R: 255, G: 66, B: 136, A: 255},
-		)
-		spawnStaticShapeCentered(shapeBuilder, 400, 304, 92, 92, sun)
-
-		for i := range 5 {
-			sl := katsu2d.NewRectangleShape(200, float32(3+i*2), color.RGBA{R: 38, G: 10, B: 60, A: 255})
-			spawnStaticShape(shapeBuilder, 300, float64(288+i*14), sl)
-		}
-
-		// Procedural perspective synthwave grid floor sprite.
-		gridTex := tm.Add(makeSynthGridImage(WindowWidth, 250))
-		gt := katsu2d.NewTransformComponent()
-		gt.Position = katsu2d.Point{X: 0, Y: 350}
-		gt.Z = 1
-		spriteBuilder.NewEntityWith(gt, katsu2d.NewSpriteComponent(gridTex, WindowWidth, 250))
 
 		// Glowing horizon laser line.
 		horizon := katsu2d.NewRectangleShape(WindowWidth, 3, color.RGBA{R: 52, G: 242, B: 255, A: 245})
@@ -975,8 +929,8 @@ func buildArcadeScene(state *transitionDemoState) (*katsu2d.Scene, *katsu2d.Laye
 		})
 
 		// Rising cyan and magenta arcade sparks.
-		cyanSpark := tm.Add(makeDiamondImage(16, color.RGBA{R: 64, G: 248, B: 255, A: 255}))
-		pinkSpark := tm.Add(makeDiamondImage(16, color.RGBA{R: 255, G: 72, B: 210, A: 255}))
+		cyanSpark := tm.LoadFromAssetPacker("sprites/arcade_spark_cyan.png")
+		pinkSpark := tm.LoadFromAssetPacker("sprites/arcade_spark_pink.png")
 		rng := katsu2d.RandomWithSeed(505, 606)
 		for i := range 20 {
 			tex := cyanSpark
@@ -1073,145 +1027,19 @@ func buildHUD(world *teishoku.World, width, height float32) teishoku.Entity {
 	return teishoku.NewBuilder2[katsu2d.TransformComponent, katsu2d.TextComponent](world).NewEntityWith(tt, txt)
 }
 
-func makeWindmillBladesImage(size int) *ebiten.Image {
-	img := ebiten.NewImage(size, size)
-	half := float64(size) * 0.5
-
-	armLen := int(half) - 10
-	spar := ebiten.NewImage(armLen, 6)
-	spar.Fill(color.RGBA{R: 132, G: 84, B: 52, A: 255})
-
-	sail := ebiten.NewImage(armLen-18, 22)
-	sail.Fill(color.RGBA{R: 255, G: 248, B: 232, A: 242})
-	sailTrim := ebiten.NewImage(armLen-18, 4)
-	sailTrim.Fill(color.RGBA{R: 232, G: 162, B: 84, A: 255})
-
-	var trimOp ebiten.DrawImageOptions
-	trimOp.GeoM.Translate(0, 18)
-	sail.DrawImage(sailTrim, &trimOp)
-	sailTrim.Deallocate()
-
-	var op ebiten.DrawImageOptions
-	for i := range 4 {
-		angle := float64(i) * (math.Pi * 0.5)
-
-		op.GeoM.Reset()
-		op.GeoM.Translate(0, -3)
-		op.GeoM.Rotate(angle)
-		op.GeoM.Translate(half, half)
-		img.DrawImage(spar, &op)
-
-		op.GeoM.Reset()
-		op.GeoM.Translate(16, 3)
-		op.GeoM.Rotate(angle)
-		op.GeoM.Translate(half, half)
-		img.DrawImage(sail, &op)
-	}
-	spar.Deallocate()
-	sail.Deallocate()
-
-	hub := ebiten.NewImage(20, 20)
-	hub.Fill(color.RGBA{R: 218, G: 122, B: 64, A: 255})
-	op.GeoM.Reset()
-	op.GeoM.Translate(half-10, half-10)
-	img.DrawImage(hub, &op)
-	hub.Deallocate()
-
-	return img
-}
-
-func makeSoftOrbImage(size int, col color.RGBA) *ebiten.Image {
-	img := ebiten.NewImage(size, size)
-	c := float64(size) * 0.5
-	for y := range size {
-		for x := range size {
-			dx := (float64(x) + 0.5 - c) / c
-			dy := (float64(y) + 0.5 - c) / c
-			d := math.Hypot(dx, dy)
-			if d >= 1.0 {
-				continue
-			}
-			glow := math.Pow(1.0-d, 2.2)
-			a := uint8(float64(col.A) * glow)
-			r := uint8(float64(col.R) * glow)
-			g := uint8(float64(col.G) * glow)
-			b := uint8(float64(col.B) * glow)
-			img.Set(x, y, color.RGBA{R: r, G: g, B: b, A: a})
-		}
-	}
-	return img
-}
-
-func makeDiamondImage(size int, col color.RGBA) *ebiten.Image {
-	img := ebiten.NewImage(size, size)
-	c := float64(size) * 0.5
-	for y := range size {
-		for x := range size {
-			dx := math.Abs(float64(x)+0.5-c) / c
-			dy := math.Abs(float64(y)+0.5-c) / c
-			d := dx + dy
-			if d > 1.0 {
-				continue
-			}
-			fade := 1.0 - d*0.45
-			img.Set(x, y, color.RGBA{
-				R: uint8(float64(col.R) * fade),
-				G: uint8(float64(col.G) * fade),
-				B: uint8(float64(col.B) * fade),
-				A: uint8(float64(col.A) * (1.0 - d*0.35)),
-			})
-		}
-	}
-	return img
-}
-
-func makeSynthGridImage(w, h int) *ebiten.Image {
-	img := ebiten.NewImage(w, h)
-	img.Fill(color.RGBA{R: 12, G: 8, B: 28, A: 255})
-
-	// Horizontal perspective scan lines.
-	rowLine := ebiten.NewImage(w, 2)
-	rowLine.Fill(color.RGBA{R: 236, G: 58, B: 196, A: 170})
-	var op ebiten.DrawImageOptions
-	for i := range 9 {
-		t := float64(i) / 8.0
-		y := t * t * float64(h-4)
-		op.GeoM.Reset()
-		op.GeoM.Translate(0, y)
-		img.DrawImage(rowLine, &op)
-	}
-	rowLine.Deallocate()
-
-	// Perspective radial grid spokes converging toward horizon center.
-	horizonX := float64(w) * 0.5
-	for i := -9; i <= 9; i++ {
-		topX := horizonX + float64(i)*38.0
-		botX := horizonX + float64(i)*126.0
-		drawAntiAliasedLine(img, topX, 0, botX, float64(h-1), color.RGBA{R: 52, G: 224, B: 255, A: 165})
-	}
-
-	return img
-}
-
-func drawAntiAliasedLine(dst *ebiten.Image, x0, y0, x1, y1 float64, col color.RGBA) {
-	dx := x1 - x0
-	dy := y1 - y0
-	steps := int(max(math.Abs(dx), math.Abs(dy))) + 1
-	if steps <= 0 {
-		return
-	}
-	for i := range steps + 1 {
-		t := float64(i) / float64(steps)
-		px := int(math.Round(x0 + dx*t))
-		py := int(math.Round(y0 + dy*t))
-		if px >= 0 && py >= 0 && px < dst.Bounds().Dx() && py < dst.Bounds().Dy() {
-			dst.Set(px, py, col)
-		}
-	}
-}
-
 func main() {
-	game := NewGame()
+	engine := katsu2d.NewEngine(
+		katsu2d.WithWindowSize(WindowWidth, WindowHeight),
+		katsu2d.WithWindowTitle("Katsu2D - Built-in Scene Transitions"),
+		katsu2d.WithWindowResizeMode(ebiten.WindowResizingModeEnabled),
+		katsu2d.WithClearColor(color.RGBA{R: 12, G: 14, B: 20, A: 255}),
+	)
+	if err := engine.InitAssetReader("../assets/assets.pak", []byte("katsu2d-examples-shared-key-2026")); err != nil {
+		log.Fatal(err)
+	}
+	defer engine.CloseAssetReader()
+
+	game := NewGame(engine)
 	defer game.dispose()
 	if err := game.engine.Run(); err != nil {
 		log.Fatal(err)

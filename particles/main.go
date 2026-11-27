@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"image/color"
 	"log"
-	"math"
 
 	"github.com/edwinsyarief/katsu2d"
 	"github.com/edwinsyarief/teishoku"
@@ -70,6 +69,7 @@ type ParticleDemoSystem struct {
 	hudTextEnt teishoku.Entity
 	rainTexID  int
 	sparkTexID int
+	smokeTexID int
 
 	selectedParticle int
 	prevParticle     int
@@ -86,12 +86,12 @@ type ParticleDemoSystem struct {
 }
 
 // NewParticleDemoSystem creates a ParticleDemoSystem wired to the scaled particle
-// stage layer, overlay HUD text entity, and procedural particle textures.
+// stage layer, overlay HUD text entity, and bundled particle textures.
 func NewParticleDemoSystem(
 	stageLayer *katsu2d.LayerSystem,
 	hudWorld *teishoku.World,
 	hudTextEnt teishoku.Entity,
-	rainTexID, sparkTexID int,
+	rainTexID, sparkTexID, smokeTexID int,
 ) *ParticleDemoSystem {
 	return &ParticleDemoSystem{
 		stageLayer:     stageLayer,
@@ -99,6 +99,7 @@ func NewParticleDemoSystem(
 		hudTextEnt:     hudTextEnt,
 		rainTexID:      rainTexID,
 		sparkTexID:     sparkTexID,
+		smokeTexID:     smokeTexID,
 		emitterDisplay: katsu2d.Point{X: StageCenterX, Y: StageCenterY},
 	}
 }
@@ -287,7 +288,7 @@ func (s *ParticleDemoSystem) buildPreset(presetIndex int, transform *katsu2d.Tra
 		return em
 
 	case presetSmoke:
-		em := katsu2d.SmokePreset([]int{s.sparkTexID})
+		em := katsu2d.SmokePreset([]int{s.smokeTexID})
 		em.EmitRate = 32
 		em.MaxParticles = 450
 		em.ParticleLifetime = 3.2
@@ -300,10 +301,10 @@ func (s *ParticleDemoSystem) buildPreset(presetIndex int, transform *katsu2d.Tra
 		em.TargetColorMax = color.RGBA{R: 88, G: 94, B: 110, A: 0}
 		em.FadeMode = katsu2d.ParticleFadeModeFadeInOut
 		em.ScaleMode = katsu2d.ParticleScaleModeScaleOut
-		em.MinScale = 0.9
-		em.MaxScale = 1.5
-		em.TargetScaleMin = 2.4
-		em.TargetScaleMax = 3.4
+		em.MinScale = 0.65
+		em.MaxScale = 1.05
+		em.TargetScaleMin = 1.6
+		em.TargetScaleMax = 2.2
 		em.DirectionMode = katsu2d.ParticleDirectionModeNoise
 		em.NoiseFactor = 0.35
 		em.Gravity = katsu2d.V(8, -32)
@@ -421,21 +422,14 @@ type Game struct {
 	engine *katsu2d.Engine
 }
 
-// NewGame configures the engine, procedural stage backdrop, overlay HUD, and particle scene.
-func NewGame() *Game {
-	g := &Game{}
-
-	g.engine = katsu2d.NewEngine(
-		katsu2d.WithWindowSize(WindowWidth, WindowHeight),
-		katsu2d.WithWindowTitle("Katsu2D - Particle VFX Stage"),
-		katsu2d.WithWindowResizeMode(ebiten.WindowResizingModeEnabled),
-		katsu2d.WithClearColor(color.RGBA{R: 12, G: 15, B: 22, A: 255}),
-	)
+// NewGame configures the engine, stage backdrop, overlay HUD, and particle scene.
+func NewGame(engine *katsu2d.Engine) *Game {
+	g := &Game{engine: engine}
 
 	tm := g.engine.TextureManager()
 	hudWorld := g.engine.World()
 
-	backdropTexID := tm.Add(makeStageBackdropImage(WindowWidth, WindowHeight))
+	backdropTexID := tm.LoadFromAssetPacker("backdrops/vfx_stage_bg.png")
 	bt := katsu2d.NewTransformComponent()
 	teishoku.NewBuilder2[katsu2d.TransformComponent, katsu2d.SpriteComponent](hudWorld).NewEntityWith(
 		bt,
@@ -459,15 +453,16 @@ func NewGame() *Game {
 		),
 	)
 
-	sparkTexID := tm.Add(makeSparkImage(16))
-	rainTexID := tm.Add(makeRainImage(3, 12))
+	sparkTexID := tm.LoadFromAssetPacker("textures/particle_spark.png")
+	smokeTexID := tm.LoadFromAssetPacker("textures/particle_smoke.png")
+	rainTexID := tm.LoadFromAssetPacker("textures/particle_rain.png")
 
 	stageLayer := katsu2d.NewLayerSystem(
 		StageWidth, StageHeight,
 		katsu2d.AddSystem(katsu2d.NewParticleRenderSystem()),
 	)
 
-	demoSys := NewParticleDemoSystem(stageLayer, hudWorld, hudTextEnt, rainTexID, sparkTexID)
+	demoSys := NewParticleDemoSystem(stageLayer, hudWorld, hudTextEnt, rainTexID, sparkTexID, smokeTexID)
 
 	scene := katsu2d.NewScene()
 	scene.AddSystem(katsu2d.NewInputSystem())
@@ -518,175 +513,19 @@ func buildHUD(world *teishoku.World, width, height float32) teishoku.Entity {
 	return teishoku.NewBuilder2[katsu2d.TransformComponent, katsu2d.TextComponent](world).NewEntityWith(tt, txt)
 }
 
-func makeSparkImage(size int) *ebiten.Image {
-	img := ebiten.NewImage(size, size)
-	pixels := make([]byte, size*size*4)
-	half := float64(size) * 0.5
-
-	for y := range size {
-		dy := (float64(y) + 0.5) - half
-		for x := range size {
-			dx := (float64(x) + 0.5) - half
-			r := math.Hypot(dx, dy) / half
-			if r >= 1.0 {
-				continue
-			}
-			inv := 1.0 - r
-			alpha := 0.68*inv*inv + 0.32*inv*inv*inv
-			a := byte(katsu2d.Clamp(alpha*255.0, 0, 255))
-			idx := (y*size + x) * 4
-			pixels[idx], pixels[idx+1], pixels[idx+2], pixels[idx+3] = a, a, a, a
-		}
-	}
-
-	img.WritePixels(pixels)
-	return img
-}
-
-func makeRainImage(width, height int) *ebiten.Image {
-	img := ebiten.NewImage(width, height)
-	pixels := make([]byte, width*height*4)
-	halfW := float64(width) * 0.5
-
-	for y := range height {
-		v := (float64(y) + 0.5) / float64(height)
-		// Taper from faint top tail to crisp droplet tip near the bottom.
-		vAlpha := math.Pow(v, 0.75)
-		if y == height-1 {
-			vAlpha *= 0.65
-		}
-		for x := range width {
-			dx := math.Abs((float64(x)+0.5)-halfW) / halfW
-			hAlpha := katsu2d.Clamp(1.0-dx*0.72, 0, 1)
-			a := byte(katsu2d.Clamp(vAlpha*hAlpha*255.0, 0, 255))
-			idx := (y*width + x) * 4
-			pixels[idx], pixels[idx+1], pixels[idx+2], pixels[idx+3] = a, a, a, a
-		}
-	}
-
-	img.WritePixels(pixels)
-	return img
-}
-
-func makeStageBackdropImage(width, height int) *ebiten.Image {
-	img := ebiten.NewImage(width, height)
-	pixels := make([]byte, width*height*4)
-
-	const horizonY = 396.0
-	cx := float64(width) * 0.5
-	floorGlowY := 418.0
-
-	for y := range height {
-		fy := float64(y)
-		for x := range width {
-			fx := float64(x)
-
-			var r, g, b float64
-			if fy < horizonY {
-				t := fy / horizonY
-				r = katsu2d.Lerp(11, 22, t)
-				g = katsu2d.Lerp(14, 28, t)
-				b = katsu2d.Lerp(23, 42, t)
-
-				// Subtle vertical chamber ribs.
-				rib := math.Abs(math.Mod(fx+24, 160) - 80)
-				if rib < 2.0 {
-					r += 3.5
-					g += 4.5
-					b += 7.0
-				}
-			} else {
-				t := (fy - horizonY) / (float64(height) - horizonY)
-				r = katsu2d.Lerp(19, 9, t)
-				g = katsu2d.Lerp(24, 11, t)
-				b = katsu2d.Lerp(35, 18, t)
-
-				// Perspective floor grid lines converging toward center horizon.
-				depth := (fy - horizonY) + 28.0
-				perspX := (fx - cx) / depth
-				if math.Abs(math.Mod(perspX*12.0+100.0, 1.0)-0.5) > 0.475 {
-					r += 5.0 * (1.0 - t)
-					g += 7.0 * (1.0 - t)
-					b += 11.0 * (1.0 - t)
-				}
-				rowSpacing := math.Mod(math.Sqrt(depth)*3.2, 1.0)
-				if rowSpacing < 0.055 {
-					r += 4.0 * (1.0 - t)
-					g += 6.0 * (1.0 - t)
-					b += 9.0 * (1.0 - t)
-				}
-			}
-
-			// Radial floor glow centered beneath the brazier.
-			dx := (fx - cx) / 260.0
-			dy := (fy - floorGlowY) / 120.0
-			glowDist := math.Hypot(dx, dy)
-			if glowDist < 1.0 {
-				glow := math.Pow(1.0-glowDist, 2.2)
-				r += 20.0 * glow
-				g += 28.0 * glow
-				b += 44.0 * glow
-			}
-
-			// Soft chamber vignette toward edges.
-			vx := (fx - cx) / cx
-			vy := (fy - float64(height)*0.5) / (float64(height) * 0.5)
-			vig := katsu2d.Clamp(1.0-0.36*(vx*vx*0.75+vy*vy), 0.45, 1.0)
-
-			idx := (y*width + x) * 4
-			pixels[idx] = byte(katsu2d.Clamp(r*vig, 0, 255))
-			pixels[idx+1] = byte(katsu2d.Clamp(g*vig, 0, 255))
-			pixels[idx+2] = byte(katsu2d.Clamp(b*vig, 0, 255))
-			pixels[idx+3] = 255
-		}
-	}
-	img.WritePixels(pixels)
-
-	// Side architectural pillars and subtle chamber accent lines.
-	drawFilledRect(img, 0, 0, 38, height, color.RGBA{R: 10, G: 13, B: 20, A: 255})
-	drawFilledRect(img, width-38, 0, 38, height, color.RGBA{R: 10, G: 13, B: 20, A: 255})
-	drawFilledRect(img, 38, 0, 2, height, color.RGBA{R: 38, G: 50, B: 72, A: 255})
-	drawFilledRect(img, width-40, 0, 2, height, color.RGBA{R: 38, G: 50, B: 72, A: 255})
-	drawFilledRect(img, 40, int(horizonY)-1, width-80, 2, color.RGBA{R: 44, G: 58, B: 82, A: 255})
-
-	// Central stone pedestal and brazier positioned right under (400, 350) / stage (200, 175).
-	centerX := width / 2
-	// Pedestal shadow ellipse strip.
-	drawFilledRect(img, centerX-92, 434, 184, 12, color.RGBA{R: 6, G: 8, B: 14, A: 190})
-	// Lower stone plinth.
-	drawFilledRect(img, centerX-76, 420, 152, 18, color.RGBA{R: 28, G: 34, B: 48, A: 255})
-	drawFilledRect(img, centerX-76, 420, 152, 2, color.RGBA{R: 64, G: 78, B: 104, A: 255})
-	// Middle stone tier.
-	drawFilledRect(img, centerX-56, 396, 112, 24, color.RGBA{R: 34, G: 42, B: 58, A: 255})
-	drawFilledRect(img, centerX-56, 396, 112, 2, color.RGBA{R: 74, G: 90, B: 118, A: 255})
-	// Pedestal accent rune bar.
-	drawFilledRect(img, centerX-28, 407, 56, 3, color.RGBA{R: 72, G: 124, B: 172, A: 210})
-	// Brazier stem.
-	drawFilledRect(img, centerX-22, 378, 44, 18, color.RGBA{R: 24, G: 30, B: 42, A: 255})
-	// Brazier bowl & metallic rim.
-	drawFilledRect(img, centerX-48, 362, 96, 16, color.RGBA{R: 30, G: 36, B: 50, A: 255})
-	drawFilledRect(img, centerX-54, 356, 108, 6, color.RGBA{R: 68, G: 82, B: 108, A: 255})
-	drawFilledRect(img, centerX-54, 356, 108, 2, color.RGBA{R: 110, G: 130, B: 162, A: 255})
-	// Inner ember basin highlight.
-	drawFilledRect(img, centerX-40, 358, 80, 4, color.RGBA{R: 48, G: 32, B: 28, A: 255})
-
-	return img
-}
-
-func drawFilledRect(dst *ebiten.Image, x, y, w, h int, col color.RGBA) {
-	if w <= 0 || h <= 0 {
-		return
-	}
-	sub := ebiten.NewImage(w, h)
-	sub.Fill(col)
-	var op ebiten.DrawImageOptions
-	op.GeoM.Translate(float64(x), float64(y))
-	dst.DrawImage(sub, &op)
-	sub.Deallocate()
-}
-
 func main() {
-	game := NewGame()
+	engine := katsu2d.NewEngine(
+		katsu2d.WithWindowSize(WindowWidth, WindowHeight),
+		katsu2d.WithWindowTitle("Katsu2D - Particle VFX Stage"),
+		katsu2d.WithWindowResizeMode(ebiten.WindowResizingModeEnabled),
+		katsu2d.WithClearColor(color.RGBA{R: 12, G: 15, B: 22, A: 255}),
+	)
+	if err := engine.InitAssetReader("../assets/assets.pak", []byte("katsu2d-examples-shared-key-2026")); err != nil {
+		log.Fatal(err)
+	}
+	defer engine.CloseAssetReader()
+
+	game := NewGame(engine)
 	if err := game.engine.Run(); err != nil {
 		log.Fatal(err)
 	}

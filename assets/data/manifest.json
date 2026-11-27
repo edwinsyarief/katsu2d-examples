@@ -1,0 +1,17 @@
+{
+  "name": "Katsu2D Examples Shared Asset Vault",
+  "version": "2.0.0",
+  "cipher": "AES-256-GCM (APAK v2)",
+  "shared_key_hint": "katsu2d-examples-shared-key-2026",
+  "categories": [
+    "audio",
+    "backdrops",
+    "data",
+    "fonts",
+    "shaders",
+    "sprites",
+    "textures"
+  ],
+  "asset_count": 80,
+  "description": "Encrypted shared PNG sprites, textures, scenic backdrops, audio tracks, OpenType font, Kage shader, and metadata powering all Katsu2D examples."
+}
