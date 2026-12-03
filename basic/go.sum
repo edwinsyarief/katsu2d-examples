@@ -8,8 +8,8 @@ github.com/ebitengine/purego v0.11.3 h1:OB+JLpdm7ioymhyA+6s5kbb/uOuYycAgL8NNTFc5
 github.com/ebitengine/purego v0.11.3/go.mod h1:DCHPP08djqhNSoTfImcnHYQRZmd0qhakvrozqaEYhGQ=
 github.com/edwinsyarief/assetpacker v1.1.0 h1:nzwuHsLAFY/phefqXv1KU/bchIn8dREilEuDhOqUNSQ=
 github.com/edwinsyarief/assetpacker v1.1.0/go.mod h1:8b3I110sFqSvCWHhKs6yNw+5sbNesKqsJikaO3frCgI=
-github.com/edwinsyarief/katsu2d v1.0.1 h1:kktXw/Hhul3d1hA8/upcsa7DMHA0zZnx+qecdtKCUq4=
-github.com/edwinsyarief/katsu2d v1.0.1/go.mod h1:lOqcKkomWM6LBiQIEp98e6cHSWJGYnX/pHKabhopgzg=
+github.com/edwinsyarief/katsu2d v1.1.0 h1:R0XrhkCzGhRHIc5S1jnlv9Z9J/ExACNL7BwYTWu2w9U=
+github.com/edwinsyarief/katsu2d v1.1.0/go.mod h1:lOqcKkomWM6LBiQIEp98e6cHSWJGYnX/pHKabhopgzg=
 github.com/edwinsyarief/teishoku v1.8.0 h1:KS5e6dh0krtQMaJZcV44jR2ShLz8qTwW8/vdiinDGBs=
 github.com/edwinsyarief/teishoku v1.8.0/go.mod h1:KL2eGBjMTeeg7CPUa4yegtlE1LBMAlFGItk3tnNTIJ4=
 github.com/go-text/typesetting v0.3.5 h1:XZPUooClHY0Vf/rFyUyuPRNEkawARaFzLMQcXLSEyPk=

@@ -3,7 +3,7 @@ module github.com/katsu2d/examples/dualgrid
 go 1.26.0
 
 require (
-	github.com/edwinsyarief/katsu2d v1.0.1
+	github.com/edwinsyarief/katsu2d v1.1.0
 	github.com/edwinsyarief/teishoku v1.8.0
 	github.com/hajimehoshi/ebiten/v2 v2.10.6
 )
